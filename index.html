@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teranga Lounge & Grill — Menu Digital</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .custom-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+    @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .animate-slide-up { animation: slideUp 0.25s ease-out forwards; }
+  </style>
+</head>
+<body class="bg-stone-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Conteneur mobile centré -->
+  <div class="w-full max-w-[460px] mx-auto bg-stone-50 min-h-screen flex flex-col shadow-xl relative">
+
+    <!-- En-tête Restaurant -->
+    <header class="bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-800 text-white px-4 pt-5 pb-4 sticky top-0 z-30 shadow">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/30 text-[10px] font-semibold text-emerald-100">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
+              Ouvert
+            </span>
+            <span id="clientTableBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold shadow-sm">Table 1</span>
+          </div>
+          <h1 class="text-lg font-extrabold tracking-tight leading-tight">Teranga Lounge & Grill</h1>
+          <p class="text-[11px] text-emerald-100/80 mt-0.5">Almadies, Dakar • Cuisine Sénégalaise & Grillades</p>
+        </div>
+        <select id="tableSelector" onchange="changeTable(this.value)" class="bg-white/15 border border-white/25 text-white text-[11px] font-bold rounded-xl px-2 py-1.5 focus:outline-none">
+          <!-- Options Table 1..12 -->
+        </select>
+      </div>
+
+      <!-- Bannière de suivi en direct -->
+      <div id="liveOrderStatusBanner" class="hidden mt-3 bg-white/15 backdrop-blur border border-white/20 rounded-xl p-2.5"></div>
+    </header>
+
+    <!-- Catégories -->
+    <div class="bg-white border-b border-stone-200 px-3 py-2.5 sticky top-[96px] z-20">
+      <div id="categoryTabs" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-0.5"></div>
+    </div>
+
+    <!-- Liste des plats -->
+    <main id="menuList" class="flex-1 p-3 space-y-3 pb-28"></main>
+
+    <!-- Boutons flottants -->
+    <button onclick="openWaiterModal()" class="fixed left-4 sm:left-auto sm:translate-x-4 bottom-4 z-20 flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-white hover:bg-amber-50 text-slate-800 border border-stone-200 shadow-lg text-xs font-bold transition active:scale-95">
+      <i data-lucide="bell-ring" class="w-4 h-4 text-amber-500"></i>
+      <span>Serveur</span>
+    </button>
+
+    <button onclick="openCartDrawer()" class="fixed right-4 sm:right-auto sm:translate-x-[300px] bottom-4 z-20 flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/35 text-xs font-bold transition active:scale-95">
+      <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+      <span>Panier</span>
+      <span id="cartCountBadge" class="px-1.5 py-0.5 rounded-full bg-white text-orange-600 text-[10px] font-extrabold min-w-[20px] text-center">0</span>
+      <span id="cartTotalMini" class="border-l border-white/30 pl-2">0 F</span>
+    </button>
+
+    <!-- Modale Plat -->
+    <div id="itemModal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center">
+      <div class="bg-white w-full max-w-[460px] rounded-t-3xl p-4 shadow-2xl max-h-[88vh] overflow-y-auto custom-scroll animate-slide-up">
+        <div id="itemModalContent"></div>
+      </div>
+    </div>
+
+    <!-- Modale Serveur -->
+    <div id="waiterModal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center">
+      <div class="bg-white w-full max-w-[460px] rounded-t-3xl p-4 shadow-2xl animate-slide-up">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="font-bold text-slate-900 text-base">Appeler le serveur</h3>
+            <p id="waiterTableHint" class="text-xs text-slate-500">Table 1</p>
+          </div>
+          <button onclick="closeWaiterModal()" class="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center font-bold">✕</button>
+        </div>
+        <div class="grid gap-2">
+          <button onclick="sendWaiterCall('Demander l\'addition')" class="flex items-center justify-between p-3 rounded-xl border border-stone-200 hover:bg-orange-50 text-left">
+            <span class="font-semibold text-sm">🧾 Demander l'addition</span><span class="text-orange-500 font-bold">→</span>
+          </button>
+          <button onclick="sendWaiterCall('De l\'eau fraîche / Glaçons')" class="flex items-center justify-between p-3 rounded-xl border border-stone-200 hover:bg-emerald-50 text-left">
+            <span class="font-semibold text-sm">💧 De l'eau fraîche / Glaçons</span><span class="text-emerald-600 font-bold">→</span>
+          </button>
+          <button onclick="sendWaiterCall('Aide serveur / Couverts')" class="flex items-center justify-between p-3 rounded-xl border border-stone-200 hover:bg-sky-50 text-left">
+            <span class="font-semibold text-sm">🙋‍♂️ Aide serveur / Couverts</span><span class="text-sky-600 font-bold">→</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tiroir Panier -->
+    <div id="cartDrawer" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center">
+      <div class="bg-white w-full max-w-[460px] rounded-t-3xl p-4 shadow-2xl max-h-[88vh] flex flex-col animate-slide-up">
+        <div class="flex items-center justify-between pb-3 border-b border-stone-200">
+          <div>
+            <h3 class="font-extrabold text-slate-900 text-base">Votre commande</h3>
+            <p id="cartTableLabel" class="text-xs text-slate-500">Table 1 • Sur place</p>
+          </div>
+          <button onclick="closeCartDrawer()" class="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center font-bold">✕</button>
+        </div>
+        <div id="cartItemsList" class="flex-1 overflow-y-auto custom-scroll py-3 space-y-2.5 min-h-[120px]"></div>
+        <div class="pt-3 border-t border-stone-200 space-y-3">
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" onclick="selectPayment('Wave')" data-pay="Wave" class="pay-option p-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-0.5">🌊 <span>Wave</span></button>
+            <button type="button" onclick="selectPayment('Orange Money')" data-pay="Orange Money" class="pay-option p-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-0.5">🟠 <span>OM</span></button>
+            <button type="button" onclick="selectPayment('Espèces')" data-pay="Espèces" class="pay-option p-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-0.5">💵 <span>Espèces</span></button>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <span class="font-medium text-slate-600">Total à payer</span>
+            <span id="cartTotalFinal" class="text-lg font-extrabold text-emerald-700">0 FCFA</span>
+          </div>
+          <button id="submitOrderBtn" onclick="submitOrder()" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-lg disabled:opacity-40">Valider la commande</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="globalToast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl"></div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    let activeCategory = 'Tous';
+    let selectedTable = 'Table 1';
+    let cart = [];
+    let selectedPayment = 'Wave';
+    let modalItem = null, modalQty = 1, modalSpice = 'Doux', modalExtras = [];
+
+    function detectTableFromURL() {
+      const t = new URLSearchParams(window.location.search).get('table');
+      if (t) {
+        const n = parseInt(t, 10);
+        if (!isNaN(n) && n >= 1 && n <= 20) selectedTable = `Table ${n}`;
+      }
+    }
+
+    function initTableSelector() {
+      const sel = document.getElementById('tableSelector');
+      sel.innerHTML = Array.from({ length: 12 }, (_, i) => {
+        const val = `Table ${i + 1}`;
+        return `<option value="${val}" class="text-slate-900" ${val === selectedTable ? 'selected' : ''}>${val}</option>`;
+      }).join('');
+      syncTableLabels();
+    }
+
+    function syncTableLabels() {
+      document.getElementById('clientTableBadge').textContent = selectedTable;
+      document.getElementById('cartTableLabel').textContent = `${selectedTable} • Sur place`;
+      document.getElementById('waiterTableHint').textContent = `Demande envoyée pour la ${selectedTable}`;
+    }
+
+    function changeTable(t) { selectedTable = t; syncTableLabels(); renderLiveStatusBanner(); }
+
+    function renderCategories() {
+      document.getElementById('categoryTabs').innerHTML = CATEGORIES.map(cat => `
+        <button onclick="activeCategory='${cat}';renderCategories();renderMenu();" class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+          cat === activeCategory ? 'bg-emerald-700 text-white' : 'bg-stone-100 text-stone-700'
+        }">${cat}</button>
+      `).join('');
+    }
+
+    function renderMenu() {
+      const filtered = activeCategory === 'Tous' ? MENU_ITEMS : MENU_ITEMS.filter(i => i.category === activeCategory);
+      document.getElementById('menuList').innerHTML = filtered.map(item => {
+        const ok = item.available !== false;
+        return `
+        <div onclick="${ok ? `openItemModal('${item.id}')` : `showGlobalToast('Ce plat est momentanément épuisé')`}" class="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-sm ${ok ? 'cursor-pointer hover:border-orange-300' : 'opacity-60 grayscale'} flex gap-3 items-center">
+          <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gradient-to-br ${item.color || 'from-emerald-600 to-teal-700'} flex items-center justify-center relative">
+            ${item.image ? `<img src="${item.image}" alt="${item.name}" onerror="this.style.display='none'" class="w-full h-full object-cover" />` : `<span class="text-3xl">${item.emoji || '🍽️'}</span>`}
+            ${!ok ? `<div class="absolute inset-0 bg-slate-950/60 flex items-center justify-center"><span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold">Épuisé</span></div>` : ''}
+          </div>
+          <div class="flex-1 min-w-0">
+            <h3 class="text-sm font-bold text-slate-900 truncate">${item.name}</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2">${item.desc || ''}</p>
+            <div class="flex items-center justify-between mt-2">
+              <span class="text-xs font-extrabold text-emerald-700">${formatFCFA(item.price)}</span>
+              ${ok ? `<span class="w-7 h-7 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center font-bold">+</span>` : `<span class="text-[10px] font-bold text-rose-600">Rupture</span>`}
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderLiveStatusBanner() {
+      const banner = document.getElementById('liveOrderStatusBanner');
+      const tableOrders = state.orders.filter(o => o.table === selectedTable);
+      if (!tableOrders.length) { banner.classList.add('hidden'); return; }
+      const latest = tableOrders[0];
+      const map = { new: { label: 'Reçue', step: 1 }, preparing: { label: 'En préparation', step: 2 }, served: { label: 'Servie !', step: 3 } };
+      const info = map[latest.status] || map.new;
+      banner.classList.remove('hidden');
+      banner.innerHTML = `
+        <div class="flex justify-between text-[11px] mb-1.5"><span class="font-bold">Suivi #${latest.id} • ${info.label}</span><span>${latest.time}</span></div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <div class="h-1.5 rounded-full ${info.step >= 1 ? 'bg-orange-400' : 'bg-white/20'}"></div>
+          <div class="h-1.5 rounded-full ${info.step >= 2 ? 'bg-amber-300' : 'bg-white/20'}"></div>
+          <div class="h-1.5 rounded-full ${info.step >= 3 ? 'bg-emerald-300' : 'bg-white/20'}"></div>
+        </div>`;
+    }
+
+    function openItemModal(id) {
+      modalItem = MENU_ITEMS.find(i => i.id === id);
+      if (!modalItem || modalItem.available === false) return;
+      modalQty = 1; modalSpice = 'Doux'; modalExtras = [];
+      const showSpice = modalItem.hasSpice !== false;
+      document.getElementById('itemModalContent').innerHTML = `
+        <div class="flex items-start justify-between mb-3">
+          <div><h3 class="font-extrabold text-sm">${modalItem.name}</h3><p class="text-xs font-bold text-emerald-700">${formatFCFA(modalItem.price)}</p></div>
+          <button onclick="document.getElementById('itemModal').classList.add('hidden');modalItem=null;" class="w-8 h-8 rounded-full bg-stone-100 font-bold">✕</button>
+        </div>
+        ${showSpice ? `
+          <div class="grid grid-cols-3 gap-1.5 mb-3">${SPICE_OPTIONS.map(s => `<button onclick="modalSpice='${s}';document.querySelectorAll('.sp-b').forEach(b=>b.className=b.dataset.s==='${s}'?'sp-b py-2 rounded-xl border text-xs font-bold bg-orange-500 text-white':'sp-b py-2 rounded-xl border text-xs font-bold bg-stone-50')" data-s="${s}" class="sp-b py-2 rounded-xl border text-xs font-bold ${s===modalSpice?'bg-orange-500 text-white':'bg-stone-50'}">${s}</button>`).join('')}</div>
+          <div class="grid grid-cols-2 gap-1.5 mb-3">${EXTRAS.map(ex => `<label class="flex justify-between p-2 rounded-xl border text-[11px]"><span class="flex gap-1.5"><input type="checkbox" onchange="modalExtras.includes('${ex.id}')?modalExtras=modalExtras.filter(x=>x!=='${ex.id}'):modalExtras.push('${ex.id}');updateModalBtn()" class="accent-orange-500"/>${ex.label}</span><b>+${ex.price}</b></label>`).join('')}</div>
+        ` : ''}
+        <input id="modalNoteInput" type="text" placeholder="Note spéciale..." class="w-full px-3 py-2 rounded-xl border text-xs mb-4" />
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 bg-stone-100 rounded-xl p-1">
+            <button onclick="modalQty=Math.max(1,modalQty-1);document.getElementById('mQty').textContent=modalQty;updateModalBtn()" class="w-8 h-8 bg-white rounded-lg font-bold">-</button>
+            <span id="mQty" class="w-6 text-center font-bold">1</span>
+            <button onclick="modalQty++;document.getElementById('mQty').textContent=modalQty;updateModalBtn()" class="w-8 h-8 bg-white rounded-lg font-bold">+</button>
+          </div>
+          <button id="mAddBtn" onclick="addModalToCart()" class="flex-1 py-2.5 rounded-xl bg-orange-500 text-white font-bold text-xs">Ajouter • ${formatFCFA(modalItem.price)}</button>
+        </div>`;
+      document.getElementById('itemModal').classList.remove('hidden');
+    }
+
+    function updateModalBtn() {
+      const ex = modalExtras.reduce((s, id) => s + (EXTRAS.find(e => e.id === id)?.price || 0), 0);
+      document.getElementById('mAddBtn').textContent = `Ajouter • ${formatFCFA((modalItem.price + ex) * modalQty)}`;
+    }
+
+    function addModalToCart() {
+      if (!modalItem) return;
+      const itemName = modalItem.name;
+      const exObjs = modalExtras.map(id => EXTRAS.find(e => e.id === id)).filter(Boolean);
+      cart.push({
+        name: itemName, qty: modalQty, unitPrice: modalItem.price + exObjs.reduce((s, e) => s + e.price, 0),
+        spice: modalItem.hasSpice !== false ? modalSpice : '', extras: exObjs.map(e => e.label),
+        note: (document.getElementById('modalNoteInput')?.value || '').trim()
+      });
+      document.getElementById('itemModal').classList.add('hidden');
+      modalItem = null;
+      updateCartUI();
+      showGlobalToast(`${itemName} ajouté au panier`);
+    }
+
+    function updateCartUI() {
+      const qty = cart.reduce((s, i) => s + i.qty, 0);
+      const total = cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      document.getElementById('cartCountBadge').textContent = qty;
+      document.getElementById('cartTotalMini').textContent = total.toLocaleString('fr-FR') + ' F';
+      document.getElementById('cartTotalFinal').textContent = formatFCFA(total);
+      document.getElementById('submitOrderBtn').disabled = !cart.length;
+      document.getElementById('cartItemsList').innerHTML = cart.length ? cart.map((it, idx) => `
+        <div class="bg-stone-50 border rounded-xl p-2.5 flex justify-between gap-2">
+          <div><div class="text-xs font-bold">${it.name}</div><div class="text-xs font-extrabold text-emerald-700 mt-1">${formatFCFA(it.unitPrice * it.qty)}</div></div>
+          <div class="flex items-center gap-1"><button onclick="cart[${idx}].qty--;if(cart[${idx}].qty<=0)cart.splice(${idx},1);updateCartUI()" class="w-6 h-6 bg-white border rounded">-</button><span class="text-xs font-bold w-4 text-center">${it.qty}</span><button onclick="cart[${idx}].qty++;updateCartUI()" class="w-6 h-6 bg-white border rounded">+</button></div>
+        </div>`).join('') : `<div class="text-center py-8 text-xs text-slate-400">Panier vide</div>`;
+      document.querySelectorAll('.pay-option').forEach(btn => {
+        btn.className = `pay-option p-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-0.5 ${btn.dataset.pay === selectedPayment ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-stone-200 bg-white'}`;
+      });
+    }
+
+    function selectPayment(m) { selectedPayment = m; updateCartUI(); }
+    function openCartDrawer() { updateCartUI(); document.getElementById('cartDrawer').classList.remove('hidden'); }
+    function closeCartDrawer() { document.getElementById('cartDrawer').classList.add('hidden'); }
+    function openWaiterModal() { document.getElementById('waiterModal').classList.remove('hidden'); }
+    function closeWaiterModal() { document.getElementById('waiterModal').classList.add('hidden'); }
+
+    async function submitOrder() {
+      if (!cart.length) return;
+      const total = cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      const itemsCopy = cart.map(i => ({ ...i }));
+      if (supabaseConnected && supabaseClient) {
+        const { data, error } = await supabaseClient.from('orders').insert([{ table_number: selectedTable, payment_method: selectedPayment, status: 'new', total, items: itemsCopy }]).select().single();
+        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
+        state.orders.unshift(mapDbOrderToLocal(data));
+      } else {
+        state.orders.unshift({ id: state.nextOrderId++, table: selectedTable, time: getCurrentTimeStr(), payment: selectedPayment, status: 'new', total, items: itemsCopy });
+        saveLocalState();
+      }
+      cart = []; closeCartDrawer(); updateCartUI(); renderLiveStatusBanner();
+      showGlobalToast('✅ Commande envoyée en cuisine !');
+    }
+
+    async function sendWaiterCall(reason) {
+      closeWaiterModal();
+      if (supabaseConnected && supabaseClient) {
+        await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason, resolved: false }]);
+      } else {
+        state.waiterAlerts.unshift({ id: Date.now(), table: selectedTable, reason, time: getCurrentTimeStr() });
+        saveLocalState();
+      }
+      showGlobalToast(`🔔 Demande « ${reason} » envoyée !`);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      detectTableFromURL();
+      initTableSelector();
+      renderCategories();
+      renderMenu();
+      updateCartUI();
+      renderLiveStatusBanner();
+      lucide.createIcons();
+      initSupabaseAuto(() => { renderMenu(); renderLiveStatusBanner(); });
+    });
+
+    window.addEventListener('storage', () => {
+      if (!supabaseConnected) { MENU_ITEMS = loadMenuItems(); state = loadLocalState(); renderMenu(); renderLiveStatusBanner(); }
+    });
+  </script>
+</body>
+</html>

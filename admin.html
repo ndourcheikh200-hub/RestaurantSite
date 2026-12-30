@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teranga Admin — Menu, QR Codes & Supabase</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .no-print { display: none !important; }
+      #qrCardsGrid { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 14px !important; }
+      .qr-print-card { border: 2px solid #065f46 !important; break-inside: avoid; box-shadow: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 no-print">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center"><i data-lucide="settings" class="w-5 h-5 text-white"></i></div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold">Back-Office Gérant — <span class="text-orange-400">Teranga</span></h1>
+        <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-2 text-xs font-semibold">
+      <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Vue Client</a>
+      <a href="cuisine.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Écran Cuisine</a>
+    </nav>
+  </header>
+
+  <main class="flex-1 max-w-[1400px] w-full mx-auto p-4 space-y-6">
+
+    <!-- 1. Gestion des produits -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <div class="flex flex-wrap justify-between items-center gap-3 border-b border-slate-800 pb-4">
+        <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="utensils" class="w-5 h-5 text-orange-400"></i> Gestion de la carte</h2>
+        <button onclick="openProductModal()" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold">+ Nouveau produit</button>
+      </div>
+      <div id="adminMenuGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- 2. Générateur de QR Codes -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-800 pb-4 no-print">
+        <div>
+          <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="qr-code" class="w-5 h-5 text-orange-400"></i> QR Codes imprimables</h2>
+          <p class="text-xs text-slate-400">Pointent vers <code>index.html?table=N</code></p>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <input id="qrBaseUrlInput" type="text" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs w-64" />
+          <input id="qrTableCountInput" type="number" min="1" max="20" value="8" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs w-20" />
+          <button onclick="generateQRCards()" class="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold">Générer</button>
+          <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Imprimer / PDF</button>
+        </div>
+      </div>
+      <div id="qrCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4"></div>
+    </section>
+
+    <!-- 3. Connexion Supabase -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Connexion Supabase (Temps réel)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input id="supabaseUrlInput" type="url" autocomplete="off" placeholder="https://anhcimhiwtphwjsuurmw.supabase.co/" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+        <input id="supabaseKeyInput" type="password" autocomplete="off" placeholder="sb_publishable_-BRHHDmT1_FWZsDaJ-X7Uw_JIeCYQAo" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+      </div>
+      <button type="button" onclick="handleConnectSupabase()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Connecter Supabase</button>
+    </section>
+  </main>
+
+  <!-- Modale Produit -->
+  <div id="productModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 no-print">
+    <form onsubmit="saveProductForm(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 space-y-3">
+      <h3 id="productModalTitle" class="text-base font-extrabold">Ajouter un produit</h3>
+      <input type="hidden" id="prodIdInput" />
+      <input id="prodNameInput" type="text" required placeholder="Nom du plat" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+      <div class="grid grid-cols-2 gap-2">
+        <input id="prodPriceInput" type="number" required placeholder="Prix FCFA" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+        <select id="prodCategoryInput" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs">
+          <option>Entrées</option><option selected>Plats</option><option>Grillades</option><option>Boissons</option><option>Desserts</option>
+        </select>
+      </div>
+      <textarea id="prodDescInput" rows="2" placeholder="Description" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs"></textarea>
+      <input id="prodImageInput" type="url" placeholder="URL Image (optionnel)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('productModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-800 text-xs">Annuler</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="globalToast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 border border-slate-700 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    function renderAdminMenu() {
+      document.getElementById('adminMenuGrid').innerHTML = MENU_ITEMS.map(it => {
+        const ok = it.available !== false;
+        return `
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between gap-2">
+          <div>
+            <div class="flex justify-between"><h4 class="text-sm font-bold">${it.name}</h4><span class="text-[10px] px-2 py-0.5 rounded bg-slate-800">${it.category}</span></div>
+            <div class="text-xs font-extrabold text-emerald-400 mt-1">${formatFCFA(it.price)}</div>
+          </div>
+          <div class="flex justify-between items-center pt-2 border-t border-slate-800">
+            <button onclick="toggleAvail('${it.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${ok?'bg-emerald-500/15 text-emerald-300':'bg-rose-500/15 text-rose-300'}">${ok?'En stock':'Épuisé'}</button>
+            <div class="flex gap-1.5">
+              <button onclick="openProductModal('${it.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px]">Modifier</button>
+              <button onclick="deleteProd('${it.id}')" class="px-2.5 py-1 rounded-lg bg-rose-950 text-rose-300 text-[11px]">Suppr.</button>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function openProductModal(id = null) {
+      if (id) {
+        const it = MENU_ITEMS.find(i => i.id === id);
+        document.getElementById('productModalTitle').textContent = 'Modifier le produit';
+        document.getElementById('prodIdInput').value = it.id;
+        document.getElementById('prodNameInput').value = it.name;
+        document.getElementById('prodPriceInput').value = it.price;
+        document.getElementById('prodCategoryInput').value = it.category;
+        document.getElementById('prodDescInput').value = it.desc || '';
+        document.getElementById('prodImageInput').value = it.image || '';
+      } else {
+        document.getElementById('productModalTitle').textContent = 'Ajouter un produit';
+        document.getElementById('prodIdInput').value = '';
+        document.getElementById('prodNameInput').value = '';
+        document.getElementById('prodPriceInput').value = '';
+        document.getElementById('prodDescInput').value = '';
+        document.getElementById('prodImageInput').value = '';
+      }
+      document.getElementById('productModal').classList.remove('hidden');
+    }
+
+    async function saveProductForm(e) {
+      e.preventDefault();
+      const existingId = document.getElementById('prodIdInput').value;
+      const item = {
+        id: existingId || ('prod-' + Date.now()),
+        name: document.getElementById('prodNameInput').value.trim(),
+        price: parseInt(document.getElementById('prodPriceInput').value, 10) || 0,
+        category: document.getElementById('prodCategoryInput').value,
+        desc: document.getElementById('prodDescInput').value.trim(),
+        image: document.getElementById('prodImageInput').value.trim(),
+        emoji: '🍽️', color: 'from-emerald-600 to-teal-700', available: true, hasSpice: true
+      };
+      if (existingId) {
+        const idx = MENU_ITEMS.findIndex(i => i.id === existingId);
+        if (idx !== -1) MENU_ITEMS[idx] = { ...MENU_ITEMS[idx], ...item };
+      } else MENU_ITEMS.push(item);
+      if (supabaseConnected && supabaseClient) {
+        await supabaseClient.from('menu_items').upsert({ id: item.id, name: item.name, category: item.category, price: item.price, description: item.desc, image: item.image, available: item.available });
+      }
+      saveMenuItems(); renderAdminMenu();
+      document.getElementById('productModal').classList.add('hidden');
+      showGlobalToast('✅ Produit enregistré');
+    }
+
+    async function toggleAvail(id) {
+      const it = MENU_ITEMS.find(i => i.id === id);
+      if (!it) return;
+      it.available = it.available === false;
+      if (supabaseConnected && supabaseClient) await supabaseClient.from('menu_items').update({ available: it.available }).eq('id', id);
+      saveMenuItems(); renderAdminMenu();
+    }
+
+    async function deleteProd(id) {
+      MENU_ITEMS = MENU_ITEMS.filter(i => i.id !== id);
+      if (supabaseConnected && supabaseClient) await supabaseClient.from('menu_items').delete().eq('id', id);
+      saveMenuItems(); renderAdminMenu();
+    }
+
+    function generateQRCards() {
+      const base = document.getElementById('qrBaseUrlInput').value.trim().split('?')[0];
+      const count = Math.min(20, Math.max(1, parseInt(document.getElementById('qrTableCountInput').value, 10) || 8));
+      const grid = document.getElementById('qrCardsGrid');
+      grid.innerHTML = '';
+      for (let i = 1; i <= count; i++) {
+        const card = document.createElement('div');
+        card.className = 'qr-print-card bg-white text-slate-900 rounded-2xl p-4 flex flex-col items-center text-center';
+        card.innerHTML = `<div class="text-[11px] font-extrabold text-emerald-800">TERANGA LOUNGE</div><div class="text-lg font-extrabold mb-2">Table ${i}</div><div id="qr-${i}" class="mb-2"></div><div class="text-xs font-bold text-orange-600">Scannez pour commander</div>`;
+        grid.appendChild(card);
+        if (window.QRCode) new QRCode(document.getElementById(`qr-${i}`), { text: `${base}?table=${i}`, width: 130, height: 130, colorDark: '#064e3b' });
+      }
+    }
+
+    async function handleConnectSupabase() {
+      const urlInput = document.getElementById('supabaseUrlInput');
+      const keyInput = document.getElementById('supabaseKeyInput');
+      const url = (urlInput ? urlInput.value : '').trim();
+      const key = (keyInput ? keyInput.value : '').trim();
+
+      if (!url) {
+        showGlobalToast('Veuillez coller votre SUPABASE_URL (ex: https://xxx.supabase.co)', 'error');
+        if (urlInput) urlInput.focus();
+        return;
+      }
+      if (!url.startsWith('https://')) {
+        showGlobalToast('L\'URL Supabase doit commencer par https://', 'error');
+        if (urlInput) urlInput.focus();
+        return;
+      }
+      if (!key) {
+        showGlobalToast('Veuillez coller votre SUPABASE_ANON_KEY', 'error');
+        if (keyInput) keyInput.focus();
+        return;
+      }
+
+      await connectSupabaseShared(url, key, false, () => renderAdminMenu());
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const base = window.location.href.replace(/admin\.html.*$/, 'index.html');
+      document.getElementById('qrBaseUrlInput').value = base;
+      try {
+        const savedCfg = JSON.parse(localStorage.getItem(SUPA_CONFIG_KEY) || '{}');
+        if (savedCfg.url) document.getElementById('supabaseUrlInput').value = savedCfg.url;
+        if (savedCfg.key) document.getElementById('supabaseKeyInput').value = savedCfg.key;
+      } catch (e) {}
+      renderAdminMenu(); generateQRCards(); lucide.createIcons();
+      initSupabaseAuto(() => renderAdminMenu());
+    });
+  </script>
+</body>
+</html>

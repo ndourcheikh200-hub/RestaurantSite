@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teranga KDS — Écran Cuisine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    @keyframes pulseBorder { 0%, 100% { box-shadow: 0 0 0 0 rgba(249,115,22,0.45); } 50% { box-shadow: 0 0 0 6px rgba(249,115,22,0); } }
+    .pulse-alert { animation: pulseBorder 2s infinite; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center"><i data-lucide="monitor" class="w-5 h-5 text-white"></i></div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold">Écran Cuisine (KDS) — <span class="text-orange-400">Teranga</span></h1>
+        <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-2 text-xs font-semibold">
+      <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Vue Client</a>
+      <a href="admin.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Admin & QR</a>
+      <button onclick="soundEnabled=!soundEnabled;this.textContent=soundEnabled?'🔊 Son actif':'🔇 Muet';" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700">🔊 Son actif</button>
+    </nav>
+  </header>
+
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 space-y-4">
+    <!-- KPIs -->
+    <div class="grid grid-cols-3 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">Commandes actives</div><div id="statActive" class="text-2xl font-extrabold text-orange-400 mt-1">0</div></div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">Servies</div><div id="statServed" class="text-2xl font-extrabold text-emerald-400 mt-1">0</div></div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400">CA du jour</div><div class="mt-1"><span id="statRevenue" class="text-xl sm:text-2xl font-extrabold">0</span> <span class="text-xs font-bold text-amber-400">FCFA</span></div></div>
+    </div>
+
+    <div id="waiterAlertsContainer" class="hidden space-y-2"></div>
+
+    <!-- Colonnes Kanban -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-3 min-h-[300px]">
+        <div class="flex justify-between pb-2 border-b border-slate-800"><h2 class="text-xs font-extrabold uppercase text-orange-300">Nouvelles</h2><span id="countNew" class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">0</span></div>
+        <div id="colNew" class="space-y-2.5"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-3 min-h-[300px]">
+        <div class="flex justify-between pb-2 border-b border-slate-800"><h2 class="text-xs font-extrabold uppercase text-amber-300">En préparation</h2><span id="countPrep" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">0</span></div>
+        <div id="colPrep" class="space-y-2.5"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-3 min-h-[300px]">
+        <div class="flex justify-between pb-2 border-b border-slate-800"><h2 class="text-xs font-extrabold uppercase text-emerald-300">Servie</h2><span id="countServed" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">0</span></div>
+        <div id="colServed" class="space-y-2.5"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="globalToast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 border border-slate-700 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    async function advanceOrderStatus(orderId) {
+      const order = state.orders.find(o => o.id === orderId);
+      if (!order) return;
+      const next = order.status === 'new' ? 'preparing' : 'served';
+      if (supabaseConnected && supabaseClient) await supabaseClient.from('orders').update({ status: next }).eq('id', orderId);
+      order.status = next;
+      if (!supabaseConnected) saveLocalState();
+      renderKitchen();
+    }
+
+    async function dismissWaiterAlert(alertId) {
+      if (supabaseConnected && supabaseClient) await supabaseClient.from('waiter_calls').update({ resolved: true }).eq('id', alertId);
+      state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== alertId);
+      if (!supabaseConnected) saveLocalState();
+      renderKitchen();
+    }
+
+    function renderCol(orders, status) {
+      if (!orders.length) return `<div class="text-center py-8 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">Aucune commande</div>`;
+      return orders.map(o => `
+        <div class="bg-slate-800 border ${status==='new'?'border-orange-500/60 pulse-alert':status==='preparing'?'border-amber-500/40':'border-emerald-500/30 opacity-85'} rounded-2xl p-3 space-y-2">
+          <div class="flex justify-between items-start">
+            <div><span class="font-extrabold text-sm">#${o.id}</span> <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 text-xs font-bold">${o.table}</span><div class="text-[11px] text-slate-400">${o.time}</div></div>
+            <span class="px-2 py-0.5 rounded-full bg-slate-900 text-xs font-bold text-sky-300">${o.payment}</span>
+          </div>
+          <div class="border-t border-slate-700 pt-2 space-y-1 text-xs">
+            ${o.items.map(it => `<div><b class="text-orange-400">${it.qty}x</b> ${it.name} ${it.spice?`<span class="text-amber-300 text-[10px]">[${it.spice}]</span>`:''} ${it.note?`<div class="italic text-sky-300 text-[10px] pl-4">« ${it.note} »</div>`:''}</div>`).join('')}
+          </div>
+          <div class="border-t border-slate-700 pt-2 flex justify-between items-center">
+            <span class="text-xs font-extrabold">${formatFCFA(o.total)}</span>
+            ${status==='new'?`<button onclick="advanceOrderStatus(${o.id})" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">Préparer →</button>`:status==='preparing'?`<button onclick="advanceOrderStatus(${o.id})" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Servie ✓</button>`:`<span class="text-xs text-emerald-400 font-bold">✓ Servie</span>`}
+          </div>
+        </div>`).join('');
+    }
+
+    function renderKitchen() {
+      const n = state.orders.filter(o => o.status === 'new');
+      const p = state.orders.filter(o => o.status === 'preparing');
+      const s = state.orders.filter(o => o.status === 'served');
+      document.getElementById('statActive').textContent = n.length + p.length;
+      document.getElementById('statServed').textContent = s.length;
+      document.getElementById('statRevenue').textContent = state.orders.reduce((sum, o) => sum + Number(o.total || 0), 0).toLocaleString('fr-FR');
+      document.getElementById('countNew').textContent = n.length;
+      document.getElementById('countPrep').textContent = p.length;
+      document.getElementById('countServed').textContent = s.length;
+
+      const box = document.getElementById('waiterAlertsContainer');
+      box.classList.toggle('hidden', !state.waiterAlerts.length);
+      box.innerHTML = state.waiterAlerts.map(a => `
+        <div class="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-4 py-2.5 flex justify-between items-center pulse-alert">
+          <div><div class="text-xs font-bold text-amber-300">🔔 APPEL SERVEUR • ${a.table} (${a.time})</div><div class="text-sm font-semibold">${a.reason}</div></div>
+          <button onclick="dismissWaiterAlert(${a.id})" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Traiter</button>
+        </div>`).join('');
+
+      document.getElementById('colNew').innerHTML = renderCol(n, 'new');
+      document.getElementById('colPrep').innerHTML = renderCol(p, 'preparing');
+      document.getElementById('colServed').innerHTML = renderCol(s, 'served');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderKitchen(); lucide.createIcons();
+      initSupabaseAuto(() => renderKitchen());
+    });
+    window.addEventListener('storage', () => {
+      if (!supabaseConnected) { state = loadLocalState(); renderKitchen(); }
+    });
+  </script>
+</body>
+</html>

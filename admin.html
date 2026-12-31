@@ -21,6 +21,26 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
 
+  <!-- Écran de verrouillage Admin (Supabase Auth) -->
+  <div id="adminAuthOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4 no-print">
+    <form onsubmit="handleAdminLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
+      <div class="text-center space-y-1">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center mx-auto mb-2">
+          <i data-lucide="lock" class="w-6 h-6 text-emerald-400"></i>
+        </div>
+        <h2 class="text-lg font-extrabold">Accès Gérant</h2>
+        <p class="text-xs text-slate-400">Connectez-vous avec votre compte Supabase Auth</p>
+      </div>
+      <div class="space-y-2.5">
+        <input id="adminEmailInput" type="email" required placeholder="Email du gérant" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+        <input id="adminPassInput" type="password" required placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+      </div>
+      <button type="submit" id="adminLoginBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Se connecter</button>
+      <p id="adminAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold"></p>
+      <p class="text-[10px] text-slate-500 text-center">Astuce : Créez un utilisateur dans <b>Supabase → Authentication → Users</b>.</p>
+    </form>
+  </div>
+
   <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 no-print">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center"><i data-lucide="settings" class="w-5 h-5 text-white"></i></div>
@@ -32,6 +52,7 @@
     <nav class="flex items-center gap-2 text-xs font-semibold">
       <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Vue Client</a>
       <a href="cuisine.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Écran Cuisine</a>
+      <button id="adminLogoutBtn" onclick="handleAdminLogout()" class="hidden px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-800">Déconnexion</button>
     </nav>
   </header>
 
@@ -67,8 +88,8 @@
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
       <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Connexion Supabase (Temps réel)</h2>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <input id="supabaseUrlInput" type="url" autocomplete="off" placeholder="https://anhcimhiwtphwjsuurmw.supabase.co/" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
-        <input id="supabaseKeyInput" type="password" autocomplete="off" placeholder="sb_publishable_-BRHHDmT1_FWZsDaJ-X7Uw_JIeCYQAo" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+        <input id="supabaseUrlInput" type="url" autocomplete="off" placeholder="https://votre-projet.supabase.co" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+        <input id="supabaseKeyInput" type="password" autocomplete="off" placeholder="SUPABASE_ANON_KEY (eyJ...)" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
       </div>
       <button type="button" onclick="handleConnectSupabase()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Connecter Supabase</button>
     </section>
@@ -215,6 +236,54 @@
       }
 
       await connectSupabaseShared(url, key, false, () => renderAdminMenu());
+      await checkAdminAuth();
+    }
+
+    async function checkAdminAuth() {
+      const overlay = document.getElementById('adminAuthOverlay');
+      const logoutBtn = document.getElementById('adminLogoutBtn');
+      if (!supabaseConnected || !supabaseClient) {
+        overlay.classList.add('hidden');
+        logoutBtn.classList.add('hidden');
+        return;
+      }
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (session) {
+        overlay.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+      } else {
+        overlay.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+      }
+    }
+
+    async function handleAdminLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('adminEmailInput').value.trim();
+      const password = document.getElementById('adminPassInput').value;
+      const errEl = document.getElementById('adminAuthError');
+      const btn = document.getElementById('adminLoginBtn');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Connexion...';
+      try {
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        await checkAdminAuth();
+        showGlobalToast('✅ Bienvenue dans le back-office !');
+      } catch (err) {
+        errEl.textContent = err.message || 'Identifiants incorrects';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Se connecter';
+      }
+    }
+
+    async function handleAdminLogout() {
+      if (supabaseClient) await supabaseClient.auth.signOut();
+      await checkAdminAuth();
+      showGlobalToast('Déconnecté');
     }
 
     window.addEventListener('DOMContentLoaded', () => {
@@ -226,7 +295,7 @@
         if (savedCfg.key) document.getElementById('supabaseKeyInput').value = savedCfg.key;
       } catch (e) {}
       renderAdminMenu(); generateQRCards(); lucide.createIcons();
-      initSupabaseAuto(() => renderAdminMenu());
+      initSupabaseAuto(() => renderAdminMenu()).then(() => checkAdminAuth());
     });
   </script>
 </body>

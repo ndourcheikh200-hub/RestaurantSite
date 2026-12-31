@@ -6,6 +6,12 @@ const CATEGORIES = ['Tous', 'Entrées', 'Plats', 'Grillades', 'Boissons', 'Desse
 const MENU_STORAGE_KEY = 'teranga_menu_items_v1';
 const STORAGE_KEY = 'teranga_kds_state_v1';
 const SUPA_CONFIG_KEY = 'teranga_supabase_config_v1';
+
+// ⚙️ CONFIGURATION PRODUCTION : Collez vos clés ici une seule fois
+// Ainsi, tous les clients qui scannent le QR code seront connectés automatiquement !
+const DEFAULT_SUPABASE_URL = 'https://anhcimhiwtphwjsuurmw.supabase.co/'; // ex: 'https://xxxxxxxxxxxx.supabase.co'
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_-BRHHDmT1_FWZsDaJ-X7Uw_JIeCYQAo'; // ex: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+
 const SPICE_OPTIONS = ['Doux', 'Moyen', 'Pimenté 🔥'];
 const EXTRAS = [
   { id: 'alloco', label: 'Alloco', price: 1000 },
@@ -190,11 +196,18 @@ function disconnectRealtimeChannels() {
 
 async function initSupabaseAuto(onSyncCallback) {
   try {
+    // 1. Priorité aux clés sauvegardées dans le navigateur (via admin.html)
     const raw = localStorage.getItem(SUPA_CONFIG_KEY);
-    if (!raw) return;
-    const cfg = JSON.parse(raw);
-    if (cfg.url && cfg.key && cfg.autoConnect) {
-      await connectSupabaseShared(cfg.url, cfg.key, true, onSyncCallback);
+    if (raw) {
+      const cfg = JSON.parse(raw);
+      if (cfg.url && cfg.key && cfg.autoConnect) {
+        await connectSupabaseShared(cfg.url, cfg.key, true, onSyncCallback);
+        return;
+      }
+    }
+    // 2. Sinon, connexion automatique avec les clés par défaut (pour tous les clients)
+    if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
+      await connectSupabaseShared(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON_KEY, true, onSyncCallback);
     }
   } catch (e) {}
 }

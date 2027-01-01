@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Teranga Lounge & Grill — Menu Digital</title>
+  <title>Cana Boy & Grill — Menu Digital</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -32,8 +32,8 @@
             </span>
             <span id="clientTableBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold shadow-sm">Table 1</span>
           </div>
-          <h1 class="text-lg font-extrabold tracking-tight leading-tight">Teranga Lounge & Grill</h1>
-          <p class="text-[11px] text-emerald-100/80 mt-0.5">Almadies, Dakar • Cuisine Sénégalaise & Grillades</p>
+          <h1 class="text-lg font-extrabold tracking-tight leading-tight">Cana Boy & Grill</h1>
+          <p class="text-[11px] text-emerald-100/80 mt-0.5">Camberene, Dakar • Cuisine Sénégalaise & Grillades</p>
         </div>
         <select id="tableSelector" onchange="changeTable(this.value)" class="bg-white/15 border border-white/25 text-white text-[11px] font-bold rounded-xl px-2 py-1.5 focus:outline-none">
           <!-- Options Table 1..12 -->
@@ -132,6 +132,12 @@
     let cart = [];
     let selectedPayment = 'Wave';
     let modalItem = null, modalQty = 1, modalSpice = 'Doux', modalExtras = [];
+    let clientToken = '';
+    let lastClientOrderId = null;
+
+    function initClientToken() {
+      clientToken = getClientToken();
+    }
 
     function detectTableFromURL() {
       const t = new URLSearchParams(window.location.search).get('table');
@@ -160,9 +166,9 @@
 
     function renderCategories() {
       document.getElementById('categoryTabs').innerHTML = CATEGORIES.map(cat => `
-        <button onclick="activeCategory='${cat}';renderCategories();renderMenu();" class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+        <button onclick="activeCategory='${esc(cat)}';renderCategories();renderMenu();" class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
           cat === activeCategory ? 'bg-emerald-700 text-white' : 'bg-stone-100 text-stone-700'
-        }">${cat}</button>
+        }">${esc(cat)}</button>
       `).join('');
     }
 
@@ -170,15 +176,17 @@
       const filtered = activeCategory === 'Tous' ? MENU_ITEMS : MENU_ITEMS.filter(i => i.category === activeCategory);
       document.getElementById('menuList').innerHTML = filtered.map(item => {
         const ok = item.available !== false;
+        const safeId = esc(item.id);
+        const safeImg = isSafeImageUrl(item.image) ? esc(item.image) : '';
         return `
-        <div onclick="${ok ? `openItemModal('${item.id}')` : `showGlobalToast('Ce plat est momentanément épuisé')`}" class="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-sm ${ok ? 'cursor-pointer hover:border-orange-300' : 'opacity-60 grayscale'} flex gap-3 items-center">
-          <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gradient-to-br ${item.color || 'from-emerald-600 to-teal-700'} flex items-center justify-center relative">
-            ${item.image ? `<img src="${item.image}" alt="${item.name}" onerror="this.style.display='none'" class="w-full h-full object-cover" />` : `<span class="text-3xl">${item.emoji || '🍽️'}</span>`}
+        <div onclick="${ok ? `openItemModal('${safeId}')` : `showGlobalToast('Ce plat est momentanément épuisé')`}" class="bg-white rounded-2xl p-2.5 border border-stone-200 shadow-sm ${ok ? 'cursor-pointer hover:border-orange-300' : 'opacity-60 grayscale'} flex gap-3 items-center">
+          <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gradient-to-br ${esc(item.color || 'from-emerald-600 to-teal-700')} flex items-center justify-center relative">
+            ${safeImg ? `<img src="${safeImg}" alt="${esc(item.name)}" onerror="this.style.display='none'" class="w-full h-full object-cover" />` : `<span class="text-3xl">${esc(item.emoji || '🍽️')}</span>`}
             ${!ok ? `<div class="absolute inset-0 bg-slate-950/60 flex items-center justify-center"><span class="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold">Épuisé</span></div>` : ''}
           </div>
           <div class="flex-1 min-w-0">
-            <h3 class="text-sm font-bold text-slate-900 truncate">${item.name}</h3>
-            <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2">${item.desc || ''}</p>
+            <h3 class="text-sm font-bold text-slate-900 truncate">${esc(item.name)}</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2">${esc(item.desc || '')}</p>
             <div class="flex items-center justify-between mt-2">
               <span class="text-xs font-extrabold text-emerald-700">${formatFCFA(item.price)}</span>
               ${ok ? `<span class="w-7 h-7 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center font-bold">+</span>` : `<span class="text-[10px] font-bold text-rose-600">Rupture</span>`}
@@ -190,14 +198,17 @@
 
     function renderLiveStatusBanner() {
       const banner = document.getElementById('liveOrderStatusBanner');
-      const tableOrders = state.orders.filter(o => o.table === selectedTable);
-      if (!tableOrders.length) { banner.classList.add('hidden'); return; }
-      const latest = tableOrders[0];
+      const myOrders = state.orders.filter(o => o.clientToken && o.clientToken === clientToken);
+      const tableOrders = myOrders.length ? myOrders : state.orders.filter(o => o.table === selectedTable && String(o.id).startsWith('local-'));
+      const latest = lastClientOrderId
+        ? (tableOrders.find(o => o.id === lastClientOrderId) || tableOrders[0])
+        : tableOrders[0];
+      if (!latest) { banner.classList.add('hidden'); return; }
       const map = { new: { label: 'Reçue', step: 1 }, preparing: { label: 'En préparation', step: 2 }, served: { label: 'Servie !', step: 3 } };
       const info = map[latest.status] || map.new;
       banner.classList.remove('hidden');
       banner.innerHTML = `
-        <div class="flex justify-between text-[11px] mb-1.5"><span class="font-bold">Suivi #${latest.id} • ${info.label}</span><span>${latest.time}</span></div>
+        <div class="flex justify-between text-[11px] mb-1.5"><span class="font-bold">Suivi de votre commande • ${info.label}</span><span>${esc(latest.time)}</span></div>
         <div class="grid grid-cols-3 gap-1.5">
           <div class="h-1.5 rounded-full ${info.step >= 1 ? 'bg-orange-400' : 'bg-white/20'}"></div>
           <div class="h-1.5 rounded-full ${info.step >= 2 ? 'bg-amber-300' : 'bg-white/20'}"></div>
@@ -212,19 +223,19 @@
       const showSpice = modalItem.hasSpice !== false;
       document.getElementById('itemModalContent').innerHTML = `
         <div class="flex items-start justify-between mb-3">
-          <div><h3 class="font-extrabold text-sm">${modalItem.name}</h3><p class="text-xs font-bold text-emerald-700">${formatFCFA(modalItem.price)}</p></div>
-          <button onclick="document.getElementById('itemModal').classList.add('hidden');modalItem=null;" class="w-8 h-8 rounded-full bg-stone-100 font-bold">✕</button>
+          <div><h3 class="font-extrabold text-sm">${esc(modalItem.name)}</h3><p class="text-xs font-bold text-emerald-700">${formatFCFA(modalItem.price)}</p></div>
+          <button onclick="document.getElementById('itemModal').classList.add('hidden');modalItem=null;" class="w-8 h-8 rounded-full bg-stone-100 font-bold" aria-label="Fermer">×</button>
         </div>
         ${showSpice ? `
-          <div class="grid grid-cols-3 gap-1.5 mb-3">${SPICE_OPTIONS.map(s => `<button onclick="modalSpice='${s}';document.querySelectorAll('.sp-b').forEach(b=>b.className=b.dataset.s==='${s}'?'sp-b py-2 rounded-xl border text-xs font-bold bg-orange-500 text-white':'sp-b py-2 rounded-xl border text-xs font-bold bg-stone-50')" data-s="${s}" class="sp-b py-2 rounded-xl border text-xs font-bold ${s===modalSpice?'bg-orange-500 text-white':'bg-stone-50'}">${s}</button>`).join('')}</div>
-          <div class="grid grid-cols-2 gap-1.5 mb-3">${EXTRAS.map(ex => `<label class="flex justify-between p-2 rounded-xl border text-[11px]"><span class="flex gap-1.5"><input type="checkbox" onchange="modalExtras.includes('${ex.id}')?modalExtras=modalExtras.filter(x=>x!=='${ex.id}'):modalExtras.push('${ex.id}');updateModalBtn()" class="accent-orange-500"/>${ex.label}</span><b>+${ex.price}</b></label>`).join('')}</div>
+          <div class="grid grid-cols-3 gap-1.5 mb-3">${SPICE_OPTIONS.map(s => `<button onclick="modalSpice='${esc(s)}';document.querySelectorAll('.sp-b').forEach(b=>b.className=b.dataset.s==='${esc(s)}'?'sp-b py-2 rounded-xl border text-xs font-bold bg-orange-500 text-white':'sp-b py-2 rounded-xl border text-xs font-bold bg-stone-50')" data-s="${esc(s)}" class="sp-b py-2 rounded-xl border text-xs font-bold ${s===modalSpice?'bg-orange-500 text-white':'bg-stone-50'}">${esc(s)}</button>`).join('')}</div>
+          <div class="grid grid-cols-2 gap-1.5 mb-3">${EXTRAS.map(ex => `<label class="flex justify-between p-2 rounded-xl border text-[11px]"><span class="flex gap-1.5"><input type="checkbox" onchange="modalExtras.includes('${ex.id}')?modalExtras=modalExtras.filter(x=>x!=='${ex.id}'):modalExtras.push('${ex.id}');updateModalBtn()" class="accent-orange-500"/>${esc(ex.label)}</span><b>+${ex.price}</b></label>`).join('')}</div>
         ` : ''}
-        <input id="modalNoteInput" type="text" placeholder="Note spéciale..." class="w-full px-3 py-2 rounded-xl border text-xs mb-4" />
+        <input id="modalNoteInput" type="text" maxlength="200" placeholder="Note spéciale (allergies, cuisson...)" class="w-full px-3 py-2 rounded-xl border text-xs mb-4" />
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-2 bg-stone-100 rounded-xl p-1">
             <button onclick="modalQty=Math.max(1,modalQty-1);document.getElementById('mQty').textContent=modalQty;updateModalBtn()" class="w-8 h-8 bg-white rounded-lg font-bold">-</button>
             <span id="mQty" class="w-6 text-center font-bold">1</span>
-            <button onclick="modalQty++;document.getElementById('mQty').textContent=modalQty;updateModalBtn()" class="w-8 h-8 bg-white rounded-lg font-bold">+</button>
+            <button onclick="modalQty=Math.min(20,modalQty+1);document.getElementById('mQty').textContent=modalQty;updateModalBtn()" class="w-8 h-8 bg-white rounded-lg font-bold">+</button>
           </div>
           <button id="mAddBtn" onclick="addModalToCart()" class="flex-1 py-2.5 rounded-xl bg-orange-500 text-white font-bold text-xs">Ajouter • ${formatFCFA(modalItem.price)}</button>
         </div>`;
@@ -243,7 +254,7 @@
       cart.push({
         name: itemName, qty: modalQty, unitPrice: modalItem.price + exObjs.reduce((s, e) => s + e.price, 0),
         spice: modalItem.hasSpice !== false ? modalSpice : '', extras: exObjs.map(e => e.label),
-        note: (document.getElementById('modalNoteInput')?.value || '').trim()
+        note: sanitizeText(document.getElementById('modalNoteInput')?.value || '', 200)
       });
       document.getElementById('itemModal').classList.add('hidden');
       modalItem = null;
@@ -265,12 +276,12 @@
         return `
         <div class="bg-stone-50 border rounded-xl p-2.5 flex justify-between gap-2">
           <div>
-            <div class="text-xs font-bold">${it.name}</div>
-            ${details.length ? `<div class="text-[11px] text-slate-600 mt-0.5">${details.join(' • ')}</div>` : ''}
-            ${it.note ? `<div class="text-[10px] italic text-sky-700 mt-0.5">« ${it.note} »</div>` : ''}
+            <div class="text-xs font-bold">${esc(it.name)}</div>
+            ${details.length ? `<div class="text-[11px] text-slate-600 mt-0.5">${esc(details.join(' • '))}</div>` : ''}
+            ${it.note ? `<div class="text-[10px] italic text-sky-700 mt-0.5">« ${esc(it.note)} »</div>` : ''}
             <div class="text-xs font-extrabold text-emerald-700 mt-1">${formatFCFA(it.unitPrice * it.qty)}</div>
           </div>
-          <div class="flex items-center gap-1"><button onclick="cart[${idx}].qty--;if(cart[${idx}].qty<=0)cart.splice(${idx},1);updateCartUI()" class="w-6 h-6 bg-white border rounded">-</button><span class="text-xs font-bold w-4 text-center">${it.qty}</span><button onclick="cart[${idx}].qty++;updateCartUI()" class="w-6 h-6 bg-white border rounded">+</button></div>
+          <div class="flex items-center gap-1"><button onclick="cart[${idx}].qty--;if(cart[${idx}].qty<=0)cart.splice(${idx},1);updateCartUI()" class="w-6 h-6 bg-white border rounded">-</button><span class="text-xs font-bold w-4 text-center">${it.qty}</span><button onclick="cart[${idx}].qty=Math.min(20,cart[${idx}].qty+1);updateCartUI()" class="w-6 h-6 bg-white border rounded">+</button></div>
         </div>`;
       }).join('') : `<div class="text-center py-8 text-xs text-slate-400">Panier vide</div>`;
       document.querySelectorAll('.pay-option').forEach(btn => {
@@ -284,34 +295,94 @@
     function openWaiterModal() { document.getElementById('waiterModal').classList.remove('hidden'); }
     function closeWaiterModal() { document.getElementById('waiterModal').classList.add('hidden'); }
 
+    let orderSubmitting = false;
+
     async function submitOrder() {
-      if (!cart.length) return;
-      const total = cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
-      const itemsCopy = cart.map(i => ({ ...i }));
-      if (supabaseConnected && supabaseClient) {
-        const { data, error } = await supabaseClient.from('orders').insert([{ table_number: selectedTable, payment_method: selectedPayment, status: 'new', total, items: itemsCopy }]).select().single();
-        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
-        state.orders.unshift(mapDbOrderToLocal(data));
-      } else {
-        state.orders.unshift({ id: state.nextOrderId++, table: selectedTable, time: getCurrentTimeStr(), payment: selectedPayment, status: 'new', total, items: itemsCopy });
-        saveLocalState();
+      if (!cart.length || orderSubmitting) return;
+      const btn = document.getElementById('submitOrderBtn');
+      orderSubmitting = true;
+      btn.disabled = true;
+      btn.textContent = 'Envoi...';
+      try {
+        const allowedPayments = ['Wave', 'Orange Money', 'Espèces'];
+        if (!allowedPayments.includes(selectedPayment)) throw new Error('Mode de paiement invalide');
+        if (!/^Table ([1-9]|1[0-9]|20)$/.test(selectedTable)) throw new Error('Table invalide');
+        // Recalculer les prix côté client à partir du menu courant (défense minimale ; vérifier aussi en SQL)
+        const sanitizedItems = cart.map(cartItem => {
+          const menuItem = MENU_ITEMS.find(m => m.name === cartItem.name && m.available !== false);
+          if (!menuItem) throw new Error(`Plat indisponible : ${cartItem.name}`);
+          const qty = Math.min(20, Math.max(1, parseInt(cartItem.qty, 10) || 1));
+          const unitPrice = Number(menuItem.price);
+          return {
+            name: menuItem.name,
+            qty,
+            unitPrice,
+            spice: sanitizeText(cartItem.spice, 30),
+            extras: Array.isArray(cartItem.extras) ? cartItem.extras.map(e => sanitizeText(e, 40)).slice(0, 10) : [],
+            note: sanitizeText(cartItem.note, 200)
+          };
+        });
+        const total = sanitizedItems.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+        if (supabaseConnected && supabaseClient) {
+          let created = null;
+          // Methode recommandee (RPC securisee, fonctionne avec RLS stricte)
+          const rpcRes = await supabaseClient.rpc('create_customer_order', {
+            p_table_number: selectedTable,
+            p_payment_method: selectedPayment,
+            p_items: sanitizedItems,
+            p_client_token: clientToken
+          });
+          if (!rpcRes.error) {
+            created = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+          } else {
+            // Fallback si la RPC n'est pas encore installee (execution du SQL requise)
+            const ins = await supabaseClient
+              .from('orders')
+              .insert([{ table_number: selectedTable, payment_method: selectedPayment, status: 'new', total, items: sanitizedItems, client_token: clientToken }]);
+            if (ins.error) throw ins.error;
+            created = { id: 'local-' + Date.now(), table_number: selectedTable, created_at: new Date().toISOString(), payment_method: selectedPayment, status: 'new', total, items: sanitizedItems, client_token: clientToken };
+          }
+          const mapped = mapDbOrderToLocal(created);
+          mapped.clientToken = clientToken;
+          state.orders.unshift(mapped);
+          lastClientOrderId = mapped.id;
+        } else {
+          const localOrder = { id: state.nextOrderId++, table: selectedTable, time: getCurrentTimeStr(), payment: selectedPayment, status: 'new', total, items: sanitizedItems, clientToken };
+          state.orders.unshift(localOrder);
+          lastClientOrderId = localOrder.id;
+          saveLocalState();
+        }
+        cart = []; closeCartDrawer(); updateCartUI(); renderLiveStatusBanner();
+        showGlobalToast('✓ Commande envoyée en cuisine ! Paiement à régler en caisse / Wave / OM.');
+      } catch (err) {
+        showGlobalToast('Erreur commande : ' + (err.message || 'réessayez'), 'error');
+      } finally {
+        orderSubmitting = false;
+        btn.disabled = !cart.length;
+        btn.textContent = 'Valider la commande';
       }
-      cart = []; closeCartDrawer(); updateCartUI(); renderLiveStatusBanner();
-      showGlobalToast('✅ Commande envoyée en cuisine !');
     }
 
     async function sendWaiterCall(reason) {
       closeWaiterModal();
-      if (supabaseConnected && supabaseClient) {
-        await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason, resolved: false }]);
-      } else {
-        state.waiterAlerts.unshift({ id: Date.now(), table: selectedTable, reason, time: getCurrentTimeStr() });
-        saveLocalState();
+      try {
+        const cleanReason = sanitizeText(reason, 80);
+        if (!cleanReason) return;
+        if (supabaseConnected && supabaseClient) {
+          const { error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false }]);
+          if (error) throw error;
+        } else {
+          state.waiterAlerts.unshift({ id: Date.now(), table: selectedTable, reason: cleanReason, time: getCurrentTimeStr() });
+          saveLocalState();
+        }
+        showGlobalToast(`Demande « ${cleanReason} » envoyée !`);
+      } catch (err) {
+        showGlobalToast('Impossible d’envoyer la demande : ' + (err.message || ''), 'error');
       }
-      showGlobalToast(`🔔 Demande « ${reason} » envoyée !`);
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      initClientToken();
       detectTableFromURL();
       initTableSelector();
       renderCategories();
@@ -319,11 +390,22 @@
       updateCartUI();
       renderLiveStatusBanner();
       lucide.createIcons();
-      initSupabaseAuto(() => { renderMenu(); renderLiveStatusBanner(); });
+      initSupabaseAuto((eventType) => {
+        // Ne montrer au client que ses propres commandes
+        if (clientToken) state.orders = state.orders.filter(o => !o.clientToken || o.clientToken === clientToken);
+        renderMenu();
+        renderLiveStatusBanner();
+      }, { onlyOwnOrdersToken: clientToken });
     });
 
     window.addEventListener('storage', () => {
-      if (!supabaseConnected) { MENU_ITEMS = loadMenuItems(); state = loadLocalState(); renderMenu(); renderLiveStatusBanner(); }
+      if (!supabaseConnected) {
+        MENU_ITEMS = loadMenuItems();
+        state = loadLocalState();
+        if (clientToken) state.orders = state.orders.filter(o => !o.clientToken || o.clientToken === clientToken);
+        renderMenu();
+        renderLiveStatusBanner();
+      }
     });
   </script>
 </body>

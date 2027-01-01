@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Teranga KDS — Écran Cuisine</title>
+  <title>Cana KDS — Écran Cuisine</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -16,11 +16,25 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
 
+  <!-- Ecran d'authentification staff -->
+  <div id="staffAuthOverlay" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4">
+    <form onsubmit="handleStaffLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
+      <div class="text-center space-y-1">
+        <h2 class="text-lg font-extrabold">Accès Cuisine / Staff</h2>
+        <p class="text-xs text-slate-400">Connectez-vous avec un compte staff Auth</p>
+      </div>
+      <input id="staffEmailInput" type="email" required autocomplete="username" placeholder="Email staff" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
+      <input id="staffPassInput" type="password" required autocomplete="current-password" placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
+      <button type="submit" id="staffLoginBtn" class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold transition">Se connecter</button>
+      <p id="staffAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold"></p>
+    </form>
+  </div>
+
   <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center"><i data-lucide="monitor" class="w-5 h-5 text-white"></i></div>
       <div>
-        <h1 class="text-sm sm:text-base font-bold">Écran Cuisine (KDS) — <span class="text-orange-400">Teranga</span></h1>
+        <h1 class="text-sm sm:text-base font-bold">Écran Cuisine (KDS) — <span class="text-orange-400">Cana Boy</span></h1>
         <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
       </div>
     </div>
@@ -66,14 +80,20 @@
       const order = state.orders.find(o => o.id === orderId);
       if (!order) return;
       const next = order.status === 'new' ? 'preparing' : 'served';
-      if (supabaseConnected && supabaseClient) await supabaseClient.from('orders').update({ status: next }).eq('id', orderId);
+      if (supabaseConnected && supabaseClient) {
+        const { error } = await supabaseClient.from('orders').update({ status: next }).eq('id', orderId);
+        if (error) { showGlobalToast('Erreur mise à jour : ' + error.message, 'error'); return; }
+      }
       order.status = next;
       if (!supabaseConnected) saveLocalState();
       renderKitchen();
     }
 
     async function dismissWaiterAlert(alertId) {
-      if (supabaseConnected && supabaseClient) await supabaseClient.from('waiter_calls').update({ resolved: true }).eq('id', alertId);
+      if (supabaseConnected && supabaseClient) {
+        const { error } = await supabaseClient.from('waiter_calls').update({ resolved: true }).eq('id', alertId);
+        if (error) { showGlobalToast('Erreur : ' + error.message, 'error'); return; }
+      }
       state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== alertId);
       if (!supabaseConnected) saveLocalState();
       renderKitchen();
@@ -84,15 +104,15 @@
       return orders.map(o => `
         <div class="bg-slate-800 border ${status==='new'?'border-orange-500/60 pulse-alert':status==='preparing'?'border-amber-500/40':'border-emerald-500/30 opacity-85'} rounded-2xl p-3 space-y-2">
           <div class="flex justify-between items-start">
-            <div><span class="font-extrabold text-sm">#${o.id}</span> <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 text-xs font-bold">${o.table}</span><div class="text-[11px] text-slate-400">${o.time}</div></div>
-            <span class="px-2 py-0.5 rounded-full bg-slate-900 text-xs font-bold text-sky-300">${o.payment}</span>
+            <div><span class="font-extrabold text-sm">#${esc(o.id)}</span> <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 text-xs font-bold">${esc(o.table)}</span><div class="text-[11px] text-slate-400">${esc(o.time)}</div></div>
+            <span class="px-2 py-0.5 rounded-full bg-slate-900 text-xs font-bold text-sky-300">${esc(o.payment)}</span>
           </div>
           <div class="border-t border-slate-700 pt-2 space-y-1 text-xs">
-            ${o.items.map(it => `<div><b class="text-orange-400">${it.qty}x</b> ${it.name} ${it.spice?`<span class="text-amber-300 text-[10px]">[${it.spice}]</span>`:''}${Array.isArray(it.extras)&&it.extras.length?`<div class="text-emerald-300 text-[10px] pl-4">+ ${it.extras.join(', ')}</div>`:''} ${it.note?`<div class="italic text-sky-300 text-[10px] pl-4">« ${it.note} »</div>`:''}</div>`).join('')}
+            ${(Array.isArray(o.items) ? o.items : []).map(it => `<div><b class="text-orange-400">${Number(it.qty) || 1}x</b> ${esc(it.name)} ${it.spice?`<span class="text-amber-300 text-[10px]">[${esc(it.spice)}]</span>`:''}${Array.isArray(it.extras)&&it.extras.length?`<div class="text-emerald-300 text-[10px] pl-4">+ ${esc(it.extras.join(', '))}</div>`:''} ${it.note?`<div class="italic text-sky-300 text-[10px] pl-4">« ${esc(it.note)} »</div>`:''}</div>`).join('')}
           </div>
           <div class="border-t border-slate-700 pt-2 flex justify-between items-center">
             <span class="text-xs font-extrabold">${formatFCFA(o.total)}</span>
-            ${status==='new'?`<button onclick="advanceOrderStatus(${o.id})" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">Préparer →</button>`:status==='preparing'?`<button onclick="advanceOrderStatus(${o.id})" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Servie ✓</button>`:`<span class="text-xs text-emerald-400 font-bold">✓ Servie</span>`}
+            ${status==='new'?`<button onclick="advanceOrderStatus(${Number(o.id) || 0})" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">Préparer →</button>`:status==='preparing'?`<button onclick="advanceOrderStatus(${Number(o.id) || 0})" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Servie ✓</button>`:`<span class="text-xs text-emerald-400 font-bold">✓ Servie</span>`}
           </div>
         </div>`).join('');
     }
@@ -112,8 +132,8 @@
       box.classList.toggle('hidden', !state.waiterAlerts.length);
       box.innerHTML = state.waiterAlerts.map(a => `
         <div class="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-4 py-2.5 flex justify-between items-center pulse-alert">
-          <div><div class="text-xs font-bold text-amber-300">🔔 APPEL SERVEUR • ${a.table} (${a.time})</div><div class="text-sm font-semibold">${a.reason}</div></div>
-          <button onclick="dismissWaiterAlert(${a.id})" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Traiter</button>
+          <div><div class="text-xs font-bold text-amber-300">APPEL SERVEUR • ${esc(a.table)} (${esc(a.time)})</div><div class="text-sm font-semibold">${esc(a.reason)}</div></div>
+          <button onclick="dismissWaiterAlert(${Number(a.id) || 0})" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Traiter</button>
         </div>`).join('');
 
       document.getElementById('colNew').innerHTML = renderCol(n, 'new');
@@ -121,9 +141,46 @@
       document.getElementById('colServed').innerHTML = renderCol(s, 'served');
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
+    async function checkStaffAuth() {
+      const overlay = document.getElementById('staffAuthOverlay');
+      if (!supabaseConnected || !supabaseClient) {
+        overlay.classList.remove('hidden');
+        document.getElementById('staffAuthError').textContent = "Configurez Supabase pour accéder à l'écran cuisine.";
+        document.getElementById('staffAuthError').classList.remove('hidden');
+        return false;
+      }
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      overlay.classList.toggle('hidden', Boolean(session));
+      return Boolean(session);
+    }
+
+    async function handleStaffLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('staffEmailInput').value.trim();
+      const password = document.getElementById('staffPassInput').value;
+      const errEl = document.getElementById('staffAuthError');
+      const btn = document.getElementById('staffLoginBtn');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Connexion...';
+      try {
+        if (!supabaseClient) throw new Error('Supabase non connecté');
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        await checkStaffAuth();
+      } catch (err) {
+        errEl.textContent = err.message || 'Identifiants incorrects';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Se connecter';
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
       renderKitchen(); lucide.createIcons();
-      initSupabaseAuto(() => renderKitchen());
+      await initSupabaseAuto(() => { if (!document.getElementById('staffAuthOverlay').classList.contains('hidden')) return; renderKitchen(); });
+      await checkStaffAuth();
     });
     window.addEventListener('storage', () => {
       if (!supabaseConnected) { state = loadLocalState(); renderKitchen(); }

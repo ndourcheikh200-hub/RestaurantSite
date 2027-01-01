@@ -6,11 +6,14 @@ const CATEGORIES = ['Tous', 'Entrées', 'Plats', 'Grillades', 'Boissons', 'Desse
 const MENU_STORAGE_KEY = 'teranga_menu_items_v1';
 const STORAGE_KEY = 'teranga_kds_state_v1';
 const SUPA_CONFIG_KEY = 'teranga_supabase_config_v1';
+const CLIENT_TOKEN_KEY = 'teranga_client_token_v1';
 
 // ⚙️ CONFIGURATION PRODUCTION : Collez vos clés ici une seule fois
 // Ainsi, tous les clients qui scannent le QR code seront connectés automatiquement !
-const DEFAULT_SUPABASE_URL = 'https://anhcimhiwtphwjsuurmw.supabase.co/'; // ex: 'https://xxxxxxxxxxxx.supabase.co'
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_-BRHHDmT1_FWZsDaJ-X7Uw_JIeCYQAo'; // ex: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+// Configure via admin.html (stockage local) ou variables ci-dessous pour un deploiement prive.
+// NE PAS committer de vraie cle de production dans un depot public.
+const DEFAULT_SUPABASE_URL = '';
+const DEFAULT_SUPABASE_ANON_KEY = '';
 
 const SPICE_OPTIONS = ['Doux', 'Moyen', 'Pimenté 🔥'];
 const EXTRAS = [
@@ -46,6 +49,50 @@ function formatFCFA(amount) {
 
 function getCurrentTimeStr(dateObj = new Date()) {
   return new Date(dateObj).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeText(value, max = 200) {
+  return String(value ?? '').trim().slice(0, max);
+}
+
+function isSafeImageUrl(url) {
+  if (!url) return false;
+  try { const u = new URL(url); return u.protocol === 'https:' || u.protocol === 'http:'; } catch { return false; }
+}
+
+function generateClientToken() {
+  try {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+  } catch (e) {}
+  return 'ct_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+}
+
+function getClientToken() {
+  try {
+    const existing = localStorage.getItem(CLIENT_TOKEN_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,128}$/.test(existing)) return existing;
+    const created = generateClientToken();
+    localStorage.setItem(CLIENT_TOKEN_KEY, created);
+    return created;
+  } catch (e) {
+    return generateClientToken();
+  }
 }
 
 function loadMenuItems() {
@@ -105,7 +152,8 @@ function mapDbOrderToLocal(row) {
     payment: row.payment_method,
     status: row.status,
     total: row.total,
-    items: Array.isArray(row.items) ? row.items : []
+    items: Array.isArray(row.items) ? row.items : [],
+    clientToken: row.client_token || ''
   };
 }
 
@@ -194,20 +242,20 @@ function disconnectRealtimeChannels() {
   realtimeChannels = [];
 }
 
-async function initSupabaseAuto(onSyncCallback) {
+async function initSupabaseAuto(onSyncCallback, options = {}) {
   try {
     // 1. Priorité aux clés sauvegardées dans le navigateur (via admin.html)
     const raw = localStorage.getItem(SUPA_CONFIG_KEY);
     if (raw) {
       const cfg = JSON.parse(raw);
       if (cfg.url && cfg.key && cfg.autoConnect) {
-        await connectSupabaseShared(cfg.url, cfg.key, true, onSyncCallback);
+        await connectSupabaseShared(cfg.url, cfg.key, true, onSyncCallback, options);
         return;
       }
     }
-    // 2. Sinon, connexion automatique avec les clés par défaut (pour tous les clients)
+    // 2. Sinon, connexion automatique avec les clés par défaut (déploiement privé)
     if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
-      await connectSupabaseShared(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON_KEY, true, onSyncCallback);
+      await connectSupabaseShared(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON_KEY, true, onSyncCallback, options);
     }
   } catch (e) {}
 }
@@ -275,22 +323,26 @@ async function connectSupabaseShared(url, key, silent = false, onSyncCallback = 
         onSyncCallback('orders');
       }).subscribe();
 
-    const callsChannel = supabaseClient.channel('public:waiter_calls')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'waiter_calls' }, payload => {
-        if (payload.eventType === 'INSERT' && !payload.new.resolved) {
-          const newC = mapDbCallToLocal(payload.new);
-          if (!state.waiterAlerts.some(a => a.id === newC.id)) {
-            state.waiterAlerts.unshift(newC);
-            playNotificationSound('waiter');
-            showGlobalToast(`🔔 Appel serveur : ${newC.table}`);
+    const channels = [menuChannel, ordersChannel];
+    if (!options.onlyOwnOrdersToken) {
+      const callsChannel = supabaseClient.channel('public:waiter_calls')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'waiter_calls' }, payload => {
+          if (payload.eventType === 'INSERT' && !payload.new.resolved) {
+            const newC = mapDbCallToLocal(payload.new);
+            if (!state.waiterAlerts.some(a => a.id === newC.id)) {
+              state.waiterAlerts.unshift(newC);
+              playNotificationSound('waiter');
+              showGlobalToast(`Appel serveur : ${newC.table}`);
+            }
+          } else if (payload.eventType === 'UPDATE' && payload.new.resolved) {
+            state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== payload.new.id);
           }
-        } else if (payload.eventType === 'UPDATE' && payload.new.resolved) {
-          state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== payload.new.id);
-        }
-        onSyncCallback('calls');
-      }).subscribe();
+          onSyncCallback('calls');
+        }).subscribe();
+      channels.push(callsChannel);
+    }
 
-    realtimeChannels = [menuChannel, ordersChannel, callsChannel];
+    realtimeChannels = channels;
     updateConnectionBadgeUI();
     onSyncCallback('all');
     if (!silent) showGlobalToast('✅ Connecté à Supabase en temps réel !');

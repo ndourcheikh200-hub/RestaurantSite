@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Teranga Admin — Menu, QR Codes & Supabase</title>
+  <title>Cana Admin — Menu, QR Codes</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -29,7 +29,7 @@
           <i data-lucide="lock" class="w-6 h-6 text-emerald-400"></i>
         </div>
         <h2 class="text-lg font-extrabold">Accès Gérant</h2>
-        <p class="text-xs text-slate-400">Connectez-vous avec votre compte Supabase Auth</p>
+        <p class="text-xs text-slate-400">Connectez-vous avec votre compte Auth</p>
       </div>
       <div class="space-y-2.5">
         <input id="adminEmailInput" type="email" required placeholder="Email du gérant" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
@@ -45,7 +45,7 @@
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center"><i data-lucide="settings" class="w-5 h-5 text-white"></i></div>
       <div>
-        <h1 class="text-sm sm:text-base font-bold">Back-Office Gérant — <span class="text-orange-400">Teranga</span></h1>
+        <h1 class="text-sm sm:text-base font-bold">Back-Office Gérant — <span class="text-orange-400">Cana</span></h1>
         <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
       </div>
     </div>
@@ -123,17 +123,18 @@
     function renderAdminMenu() {
       document.getElementById('adminMenuGrid').innerHTML = MENU_ITEMS.map(it => {
         const ok = it.available !== false;
+        const safeId = esc(it.id);
         return `
         <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between gap-2">
           <div>
-            <div class="flex justify-between"><h4 class="text-sm font-bold">${it.name}</h4><span class="text-[10px] px-2 py-0.5 rounded bg-slate-800">${it.category}</span></div>
+            <div class="flex justify-between"><h4 class="text-sm font-bold">${esc(it.name)}</h4><span class="text-[10px] px-2 py-0.5 rounded bg-slate-800">${esc(it.category)}</span></div>
             <div class="text-xs font-extrabold text-emerald-400 mt-1">${formatFCFA(it.price)}</div>
           </div>
           <div class="flex justify-between items-center pt-2 border-t border-slate-800">
-            <button onclick="toggleAvail('${it.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${ok?'bg-emerald-500/15 text-emerald-300':'bg-rose-500/15 text-rose-300'}">${ok?'En stock':'Épuisé'}</button>
+            <button onclick="toggleAvail('${safeId}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${ok?'bg-emerald-500/15 text-emerald-300':'bg-rose-500/15 text-rose-300'}">${ok?'En stock':'Épuisé'}</button>
             <div class="flex gap-1.5">
-              <button onclick="openProductModal('${it.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px]">Modifier</button>
-              <button onclick="deleteProd('${it.id}')" class="px-2.5 py-1 rounded-lg bg-rose-950 text-rose-300 text-[11px]">Suppr.</button>
+              <button onclick="openProductModal('${safeId}')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px]">Modifier</button>
+              <button onclick="deleteProd('${safeId}')" class="px-2.5 py-1 rounded-lg bg-rose-950 text-rose-300 text-[11px]">Suppr.</button>
             </div>
           </div>
         </div>`;
@@ -161,41 +162,77 @@
       document.getElementById('productModal').classList.remove('hidden');
     }
 
+    async function isAdminAuthenticated() {
+      if (!supabaseConnected || !supabaseClient) return false;
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      return Boolean(session);
+    }
+
+    async function requireAdminAuth() {
+      if (await isAdminAuthenticated()) return true;
+      showGlobalToast('Connexion gérant requise (Supabase Auth)', 'error');
+      document.getElementById('adminAuthOverlay').classList.remove('hidden');
+      return false;
+    }
+
     async function saveProductForm(e) {
       e.preventDefault();
+      if (!await requireAdminAuth()) return;
       const existingId = document.getElementById('prodIdInput').value;
+      const name = sanitizeText(document.getElementById('prodNameInput').value, 120);
+      const price = parseInt(document.getElementById('prodPriceInput').value, 10);
+      const category = sanitizeText(document.getElementById('prodCategoryInput').value, 40);
+      const desc = sanitizeText(document.getElementById('prodDescInput').value, 500);
+      const image = sanitizeText(document.getElementById('prodImageInput').value, 500);
+      if (!name || !Number.isFinite(price) || price < 0 || price > 10000000) {
+        showGlobalToast('Nom ou prix invalide', 'error');
+        return;
+      }
+      if (image && !isSafeImageUrl(image)) {
+        showGlobalToast("L'URL de l'image doit commencer par http:// ou https://", 'error');
+        return;
+      }
       const item = {
         id: existingId || ('prod-' + Date.now()),
-        name: document.getElementById('prodNameInput').value.trim(),
-        price: parseInt(document.getElementById('prodPriceInput').value, 10) || 0,
-        category: document.getElementById('prodCategoryInput').value,
-        desc: document.getElementById('prodDescInput').value.trim(),
-        image: document.getElementById('prodImageInput').value.trim(),
+        name, price, category, desc, image,
         emoji: '🍽️', color: 'from-emerald-600 to-teal-700', available: true, hasSpice: true
       };
       if (existingId) {
         const idx = MENU_ITEMS.findIndex(i => i.id === existingId);
-        if (idx !== -1) MENU_ITEMS[idx] = { ...MENU_ITEMS[idx], ...item };
+        if (idx !== -1) item.available = MENU_ITEMS[idx].available;
+        const payload = { ...item };
+        if (idx !== -1) payload.available = MENU_ITEMS[idx].available;
+        if (idx !== -1) MENU_ITEMS[idx] = payload; else MENU_ITEMS.push(item);
       } else MENU_ITEMS.push(item);
       if (supabaseConnected && supabaseClient) {
-        await supabaseClient.from('menu_items').upsert({ id: item.id, name: item.name, category: item.category, price: item.price, description: item.desc, image: item.image, available: item.available });
+        const { error } = await supabaseClient.from('menu_items').upsert({ id: item.id, name: item.name, category: item.category, price: item.price, description: item.desc, image: item.image, available: item.available, has_spice: item.hasSpice });
+        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
       }
       saveMenuItems(); renderAdminMenu();
       document.getElementById('productModal').classList.add('hidden');
-      showGlobalToast('✅ Produit enregistré');
+      showGlobalToast('Produit enregistré');
     }
 
     async function toggleAvail(id) {
+      if (!await requireAdminAuth()) return;
       const it = MENU_ITEMS.find(i => i.id === id);
       if (!it) return;
       it.available = it.available === false;
-      if (supabaseConnected && supabaseClient) await supabaseClient.from('menu_items').update({ available: it.available }).eq('id', id);
+      if (supabaseConnected && supabaseClient) {
+        const { error } = await supabaseClient.from('menu_items').update({ available: it.available }).eq('id', id);
+        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
+      }
       saveMenuItems(); renderAdminMenu();
     }
 
     async function deleteProd(id) {
+      if (!await requireAdminAuth()) return;
+      if (!confirm('Supprimer définitivement ce produit ?')) return;
+      if (supabaseConnected && supabaseClient) {
+        const { error } = await supabaseClient.from('menu_items').delete().eq('id', id);
+        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
+      }
       MENU_ITEMS = MENU_ITEMS.filter(i => i.id !== id);
-      if (supabaseConnected && supabaseClient) await supabaseClient.from('menu_items').delete().eq('id', id);
       saveMenuItems(); renderAdminMenu();
     }
 

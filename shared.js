@@ -12,8 +12,8 @@ const CLIENT_TOKEN_KEY = 'teranga_client_token_v1';
 // Ainsi, tous les clients qui scannent le QR code seront connectés automatiquement !
 // Configure via admin.html (stockage local) ou variables ci-dessous pour un deploiement prive.
 // NE PAS committer de vraie cle de production dans un depot public.
-const DEFAULT_SUPABASE_URL = '';
-const DEFAULT_SUPABASE_ANON_KEY = '';
+const DEFAULT_SUPABASE_URL = 'https://anhcimhiwtphwjsuurmw.supabase.co/';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_-BRHHDmT1_FWZsDaJ-X7Uw_JIeCYQAo';
 
 const SPICE_OPTIONS = ['Doux', 'Moyen', 'Pimenté 🔥'];
 const EXTRAS = [

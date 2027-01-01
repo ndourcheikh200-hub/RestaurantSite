@@ -35,9 +35,12 @@
           <h1 class="text-lg font-extrabold tracking-tight leading-tight">Cana Boy & Grill</h1>
           <p class="text-[11px] text-emerald-100/80 mt-0.5">Camberene, Dakar • Cuisine Sénégalaise & Grillades</p>
         </div>
-        <select id="tableSelector" onchange="changeTable(this.value)" class="bg-white/15 border border-white/25 text-white text-[11px] font-bold rounded-xl px-2 py-1.5 focus:outline-none">
-          <!-- Options Table 1..12 -->
-        </select>
+        <div class="flex items-center gap-2">
+          <button onclick="openInfoModal()" class="w-8 h-8 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center text-sm" aria-label="Informations">i</button>
+          <select id="tableSelector" onchange="changeTable(this.value)" class="bg-white/15 border border-white/25 text-white text-[11px] font-bold rounded-xl px-2 py-1.5 focus:outline-none">
+            <!-- Options Table 1..12 -->
+          </select>
+        </div>
       </div>
 
       <!-- Bannière de suivi en direct -->
@@ -118,6 +121,34 @@
             <span id="cartTotalFinal" class="text-lg font-extrabold text-emerald-700">0 FCFA</span>
           </div>
           <button id="submitOrderBtn" onclick="submitOrder()" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-lg disabled:opacity-40">Valider la commande</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modale Infos / Allergènes / Confidentialité -->
+    <div id="infoModal" class="hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] flex items-end justify-center">
+      <div class="bg-white w-full max-w-[460px] rounded-t-3xl p-4 shadow-2xl max-h-[88vh] overflow-y-auto custom-scroll animate-slide-up">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-extrabold text-slate-900 text-base">Informations</h3>
+          <button onclick="closeInfoModal()" class="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center font-bold" aria-label="Fermer">×</button>
+        </div>
+        <div class="space-y-4 text-xs text-slate-700 leading-relaxed">
+          <section>
+            <h4 class="font-bold text-slate-900 mb-1">Allergènes & préparation</h4>
+            <p>Nos plats peuvent contenir ou avoir été en contact avec : arachide, gluten, poisson, crustacés, lait, œufs, moutarde. Signalez toute allergie dans la note du plat avant de valider.</p>
+          </section>
+          <section>
+            <h4 class="font-bold text-slate-900 mb-1">Paiement</h4>
+            <p>Le mode choisi (Wave / Orange Money / Espèces) indique votre préférence au serveur. Le règlement se fait à la table ou en caisse ; aucun débit en ligne n'est effectué par ce site.</p>
+          </section>
+          <section>
+            <h4 class="font-bold text-slate-900 mb-1">Données personnelles</h4>
+            <p>Pour traiter votre commande, nous enregistrons uniquement : numéro de table, contenu de la commande, montant, mode de paiement choisi et un identifiant technique anonyme propre à votre appareil (pour suivre <em>votre</em> commande). Aucune donnée bancaire n'est collectée. Les données sont conservées pour le suivi de service et la gestion du restaurant.</p>
+          </section>
+          <section>
+            <h4 class="font-bold text-slate-900 mb-1">Contact</h4>
+            <p>Teranga Lounge & Grill — Almadies, Dakar. Pour toute question ou demande liée à vos données, adressez-vous au responsable sur place.</p>
+          </section>
         </div>
       </div>
     </div>
@@ -296,9 +327,35 @@
     function closeWaiterModal() { document.getElementById('waiterModal').classList.add('hidden'); }
 
     let orderSubmitting = false;
+    const ORDER_COOLDOWN_MS = 45000;
+    const WAITER_COOLDOWN_MS = 60000;
+    const LAST_ORDER_KEY = 'teranga_last_order_at_v1';
+    const LAST_WAITER_KEY = 'teranga_last_waiter_at_v1';
+
+    function openInfoModal() { document.getElementById('infoModal').classList.remove('hidden'); }
+    function closeInfoModal() { document.getElementById('infoModal').classList.add('hidden'); }
+
+    function getLastActionTime(key) {
+      try { return parseInt(localStorage.getItem(key) || '0', 10) || 0; } catch { return 0; }
+    }
+    function setLastActionTime(key) {
+      try { localStorage.setItem(key, String(Date.now())); } catch {}
+    }
+    function remainingCooldownMs(key, cooldownMs) {
+      return Math.max(0, (getLastActionTime(key) + cooldownMs) - Date.now());
+    }
 
     async function submitOrder() {
       if (!cart.length || orderSubmitting) return;
+      const waitMs = remainingCooldownMs(LAST_ORDER_KEY, ORDER_COOLDOWN_MS);
+      if (waitMs > 0) {
+        showGlobalToast(`Veuillez patienter ${Math.ceil(waitMs / 1000)}s avant une nouvelle commande.`, 'error');
+        return;
+      }
+      if (cart.reduce((s, i) => s + i.qty, 0) > 30) {
+        showGlobalToast('Panier trop volumineux. Merci de passer en plusieurs commandes.', 'error');
+        return;
+      }
       const btn = document.getElementById('submitOrderBtn');
       orderSubmitting = true;
       btn.disabled = true;
@@ -366,15 +423,25 @@
     async function sendWaiterCall(reason) {
       closeWaiterModal();
       try {
+        const waitMs = remainingCooldownMs(LAST_WAITER_KEY, WAITER_COOLDOWN_MS);
+        if (waitMs > 0) {
+          showGlobalToast(`Veuillez patienter ${Math.ceil(waitMs / 1000)}s avant un nouvel appel.`, 'error');
+          return;
+        }
         const cleanReason = sanitizeText(reason, 80);
         if (!cleanReason) return;
         if (supabaseConnected && supabaseClient) {
-          const { error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false }]);
+          let { error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false, client_token: clientToken }]);
+          // Compatibilite si la colonne client_token n'existe pas encore (SQL non re-execute)
+          if (error && /client_token/i.test(error.message || '')) {
+            ({ error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false }]));
+          }
           if (error) throw error;
         } else {
           state.waiterAlerts.unshift({ id: Date.now(), table: selectedTable, reason: cleanReason, time: getCurrentTimeStr() });
           saveLocalState();
         }
+        setLastActionTime(LAST_WAITER_KEY);
         showGlobalToast(`Demande « ${cleanReason} » envoyée !`);
       } catch (err) {
         showGlobalToast('Impossible d’envoyer la demande : ' + (err.message || ''), 'error');

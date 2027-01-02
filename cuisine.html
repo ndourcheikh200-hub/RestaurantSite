@@ -16,18 +16,31 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
 
-  <!-- Ecran d'authentification staff -->
-  <div id="staffAuthOverlay" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4">
-    <form onsubmit="handleStaffLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
-      <div class="text-center space-y-1">
-        <h2 class="text-lg font-extrabold">Accès Cuisine / Staff</h2>
-        <p class="text-xs text-slate-400">Connectez-vous avec un compte staff Auth</p>
+  <!-- Ecran d'authentification staff (rôles kitchen ou manager) -->
+  <div id="staffAuthOverlay" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-sm space-y-3 my-auto">
+      <form onsubmit="handleStaffLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full p-6 space-y-4 shadow-2xl">
+        <div class="text-center space-y-1">
+          <h2 class="text-lg font-extrabold">Accès Cuisine / Staff</h2>
+          <p class="text-xs text-slate-400">Rôles acceptés : <b class="text-orange-300">Cuisine</b> ou <b class="text-emerald-300">Gérant</b></p>
+        </div>
+        <input id="staffEmailInput" type="email" required autocomplete="username" placeholder="Email staff" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
+        <input id="staffPassInput" type="password" required autocomplete="current-password" placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
+        <button type="submit" id="staffLoginBtn" class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold transition">Se connecter</button>
+        <p id="staffAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold leading-relaxed"></p>
+      </form>
+
+      <div id="staffOverlaySessionActions" class="hidden bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3 text-xs">
+        <div class="text-slate-300">Connecté en tant que : <b id="staffConnectedEmail" class="text-white"></b></div>
+        <button type="button" onclick="handleStaffLogout()" class="w-full py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-bold">Se déconnecter / Changer de compte</button>
+        <details id="staffBootstrapBox" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <summary class="cursor-pointer font-bold text-orange-300 text-[11px]">Propriétaire du site : attribuer le rôle Cuisine à ce compte</summary>
+          <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">À coller dans <b>Supabase → SQL Editor</b> (ou demandez au gérant de le faire depuis admin.html → Équipe &amp; rôles). Remplacez <code>'kitchen'</code> par <code>'manager'</code> s'il s'agit du gérant :</p>
+          <pre id="staffBootstrapSql" class="text-[10px] text-emerald-200 bg-slate-900 p-2 rounded-lg mt-2 overflow-x-auto select-all whitespace-pre-wrap break-all"></pre>
+          <button type="button" onclick="copyStaffBootstrapSql()" class="mt-2 w-full py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold">Copier la requête SQL</button>
+        </details>
       </div>
-      <input id="staffEmailInput" type="email" required autocomplete="username" placeholder="Email staff" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
-      <input id="staffPassInput" type="password" required autocomplete="current-password" placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-orange-500" />
-      <button type="submit" id="staffLoginBtn" class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold transition">Se connecter</button>
-      <p id="staffAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold"></p>
-    </form>
+    </div>
   </div>
 
   <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
@@ -35,13 +48,17 @@
       <div class="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center"><i data-lucide="monitor" class="w-5 h-5 text-white"></i></div>
       <div>
         <h1 class="text-sm sm:text-base font-bold">Écran Cuisine (KDS) — <span class="text-orange-400">Cana Boy</span></h1>
-        <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+          <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+          <span id="staffRoleBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30"></span>
+        </div>
       </div>
     </div>
     <nav class="flex items-center gap-2 text-xs font-semibold">
       <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Vue Client</a>
-      <a href="admin.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Admin & QR</a>
+      <a id="cuisineAdminLink" href="admin.html" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Admin &amp; QR</a>
       <button onclick="soundEnabled=!soundEnabled;this.textContent=soundEnabled?'🔊 Son actif':'🔇 Muet';" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700">🔊 Son actif</button>
+      <button id="staffLogoutBtn" onclick="handleStaffLogout()" class="hidden px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-800">Déconnexion</button>
     </nav>
   </header>
 
@@ -76,12 +93,25 @@
 
   <script src="shared.js"></script>
   <script>
+    async function requireKitchenAccess() {
+      if (!supabaseConnected || !supabaseClient) {
+        showGlobalToast('Connexion au serveur requise.', 'error');
+        return false;
+      }
+      const res = await requireStaffRole(['manager', 'kitchen']);
+      if (res.ok) return true;
+      showGlobalToast(formatRoleError(res, ['manager', 'kitchen']), 'error');
+      await checkStaffAuth();
+      return false;
+    }
+
     async function advanceOrderStatus(orderId) {
-      const order = state.orders.find(o => o.id === orderId);
-      if (!order) return;
+      if (!await requireKitchenAccess()) return;
+      const order = state.orders.find(o => o.id === orderId || Number(o.id) === Number(orderId));
+      if (!order || order.status === 'served') return;
       const next = order.status === 'new' ? 'preparing' : 'served';
       if (supabaseConnected && supabaseClient) {
-        const { error } = await supabaseClient.from('orders').update({ status: next }).eq('id', orderId);
+        const { error } = await supabaseClient.from('orders').update({ status: next }).eq('id', order.id);
         if (error) { showGlobalToast('Erreur mise à jour : ' + error.message, 'error'); return; }
       }
       order.status = next;
@@ -90,11 +120,12 @@
     }
 
     async function dismissWaiterAlert(alertId) {
+      if (!await requireKitchenAccess()) return;
       if (supabaseConnected && supabaseClient) {
         const { error } = await supabaseClient.from('waiter_calls').update({ resolved: true }).eq('id', alertId);
         if (error) { showGlobalToast('Erreur : ' + error.message, 'error'); return; }
       }
-      state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== alertId);
+      state.waiterAlerts = state.waiterAlerts.filter(a => a.id !== alertId && Number(a.id) !== Number(alertId));
       if (!supabaseConnected) saveLocalState();
       renderKitchen();
     }
@@ -112,7 +143,7 @@
           </div>
           <div class="border-t border-slate-700 pt-2 flex justify-between items-center">
             <span class="text-xs font-extrabold">${formatFCFA(o.total)}</span>
-            ${status==='new'?`<button onclick="advanceOrderStatus(${Number(o.id) || 0})" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">Préparer →</button>`:status==='preparing'?`<button onclick="advanceOrderStatus(${Number(o.id) || 0})" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Servie ✓</button>`:`<span class="text-xs text-emerald-400 font-bold">✓ Servie</span>`}
+            ${status==='new'?`<button onclick="advanceOrderStatus('${esc(o.id)}')" class="px-3 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold">Préparer →</button>`:status==='preparing'?`<button onclick="advanceOrderStatus('${esc(o.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Servie ✓</button>`:`<span class="text-xs text-emerald-400 font-bold">✓ Servie</span>`}
           </div>
         </div>`).join('');
     }
@@ -133,7 +164,7 @@
       box.innerHTML = state.waiterAlerts.map(a => `
         <div class="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-4 py-2.5 flex justify-between items-center pulse-alert">
           <div><div class="text-xs font-bold text-amber-300">APPEL SERVEUR • ${esc(a.table)} (${esc(a.time)})</div><div class="text-sm font-semibold">${esc(a.reason)}</div></div>
-          <button onclick="dismissWaiterAlert(${Number(a.id) || 0})" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Traiter</button>
+          <button onclick="dismissWaiterAlert('${esc(a.id)}')" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Traiter</button>
         </div>`).join('');
 
       document.getElementById('colNew').innerHTML = renderCol(n, 'new');
@@ -141,17 +172,75 @@
       document.getElementById('colServed').innerHTML = renderCol(s, 'served');
     }
 
+    let checkingStaffAuth = false;
+
     async function checkStaffAuth() {
-      const overlay = document.getElementById('staffAuthOverlay');
-      if (!supabaseConnected || !supabaseClient) {
+      if (checkingStaffAuth) return false;
+      checkingStaffAuth = true;
+      try {
+        const overlay = document.getElementById('staffAuthOverlay');
+        const errEl = document.getElementById('staffAuthError');
+        const badge = document.getElementById('staffRoleBadge');
+        const logoutBtn = document.getElementById('staffLogoutBtn');
+        const adminLink = document.getElementById('cuisineAdminLink');
+        const sessionActions = document.getElementById('staffOverlaySessionActions');
+        const bootstrapBox = document.getElementById('staffBootstrapBox');
+
+        if (!supabaseConnected || !supabaseClient) {
+          overlay.classList.remove('hidden');
+          badge.classList.add('hidden');
+          logoutBtn.classList.add('hidden');
+          adminLink.classList.add('hidden');
+          sessionActions.classList.add('hidden');
+          return false;
+        }
+
+        const res = await requireStaffRole(['manager', 'kitchen']);
+        if (res.ok) {
+          overlay.classList.add('hidden');
+          badge.classList.remove('hidden');
+          badge.textContent = 'Rôle : ' + roleLabel(res.role);
+          logoutBtn.classList.remove('hidden');
+          adminLink.classList.toggle('hidden', res.role !== 'manager');
+          errEl.classList.add('hidden');
+          document.getElementById('staffPassInput').value = '';
+          state.currentStaffRole = res.role;
+          return true;
+        }
+
         overlay.classList.remove('hidden');
-        document.getElementById('staffAuthError').textContent = "Configurez Supabase pour accéder à l'écran cuisine.";
-        document.getElementById('staffAuthError').classList.remove('hidden');
+        badge.classList.add('hidden');
+        logoutBtn.classList.add('hidden');
+        adminLink.classList.add('hidden');
+        errEl.textContent = formatRoleError(res, ['manager', 'kitchen']);
+        errEl.classList.remove('hidden');
+
+        if (res.session && res.user) {
+          sessionActions.classList.remove('hidden');
+          document.getElementById('staffConnectedEmail').textContent = res.user.email || res.user.id;
+          if (res.reason === 'role_missing') {
+            bootstrapBox.classList.remove('hidden');
+            document.getElementById('staffBootstrapSql').textContent =
+              `insert into public.staff_roles (user_id, role)\nvalues ('${res.user.id}', 'kitchen')\non conflict (user_id) do update set role = excluded.role;`;
+          } else {
+            bootstrapBox.classList.add('hidden');
+          }
+        } else {
+          sessionActions.classList.add('hidden');
+        }
         return false;
+      } finally {
+        checkingStaffAuth = false;
       }
-      const { data: { session } } = await supabaseClient.auth.getSession();
-      overlay.classList.toggle('hidden', Boolean(session));
-      return Boolean(session);
+    }
+
+    async function copyStaffBootstrapSql() {
+      try {
+        await navigator.clipboard.writeText(document.getElementById('staffBootstrapSql').textContent);
+        showGlobalToast('Requête SQL copiée !');
+      } catch (e) {
+        showGlobalToast('Sélectionnez le SQL et copiez-le manuellement.');
+      }
     }
 
     async function handleStaffLogin(e) {
@@ -167,7 +256,8 @@
         if (!supabaseClient) throw new Error('Supabase non connecté');
         const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        await checkStaffAuth();
+        const ok = await checkStaffAuth();
+        if (ok) showGlobalToast('Connexion réussie — bon service !');
       } catch (err) {
         errEl.textContent = err.message || 'Identifiants incorrects';
         errEl.classList.remove('hidden');
@@ -177,10 +267,22 @@
       }
     }
 
+    async function handleStaffLogout() {
+      if (supabaseClient) await supabaseClient.auth.signOut();
+      document.getElementById('staffPassInput').value = '';
+      await checkStaffAuth();
+      showGlobalToast('Déconnecté');
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
       renderKitchen(); lucide.createIcons();
-      await initSupabaseAuto(() => { if (!document.getElementById('staffAuthOverlay').classList.contains('hidden')) return; renderKitchen(); });
+      await initSupabaseAuto(async (ev) => {
+        if (ev === 'auth' || ev === 'all') await checkStaffAuth();
+        const overlayHidden = document.getElementById('staffAuthOverlay').classList.contains('hidden');
+        if (overlayHidden) renderKitchen();
+      }, { mode: 'staff' });
       await checkStaffAuth();
+      renderKitchen();
     });
     window.addEventListener('storage', () => {
       if (!supabaseConnected) { state = loadLocalState(); renderKitchen(); }

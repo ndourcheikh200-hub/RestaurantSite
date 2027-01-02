@@ -1,0 +1,10 @@
+# Configuration Supabase CLI pour ce projet
+# Les clients scannent le QR code SANS être connectés : verify_jwt = false est donc OBLIGATOIRE
+# pour que les Edge Functions publiques soient joignables (elles font elles-mêmes captcha + rate-limit IP).
+project_id = "anhcimhiwtphwjsuurmw"
+
+[functions.place-order]
+verify_jwt = false
+
+[functions.call-waiter]
+verify_jwt = false

@@ -21,24 +21,38 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
 
-  <!-- Écran de verrouillage Admin (Supabase Auth) -->
-  <div id="adminAuthOverlay" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4 no-print">
-    <form onsubmit="handleAdminLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
-      <div class="text-center space-y-1">
-        <div class="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center mx-auto mb-2">
-          <i data-lucide="lock" class="w-6 h-6 text-emerald-400"></i>
+  <!-- Écran de verrouillage Admin (Supabase Auth + rôle manager obligatoire) -->
+  <div id="adminAuthOverlay" class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur flex items-center justify-center p-4 no-print overflow-y-auto">
+    <div class="w-full max-w-sm space-y-3 my-auto">
+      <form onsubmit="handleAdminLogin(event)" class="bg-slate-900 border border-slate-700 rounded-2xl w-full p-6 space-y-4 shadow-2xl">
+        <div class="text-center space-y-1">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="lock" class="w-6 h-6 text-emerald-400"></i>
+          </div>
+          <h2 class="text-lg font-extrabold">Accès Gérant</h2>
+          <p class="text-xs text-slate-400">Réservé au rôle <b class="text-emerald-300">manager</b>. Les comptes cuisine utilisent <a href="cuisine.html" class="text-orange-300 underline">cuisine.html</a>.</p>
         </div>
-        <h2 class="text-lg font-extrabold">Accès Gérant</h2>
-        <p class="text-xs text-slate-400">Connectez-vous avec votre compte Auth</p>
+        <div class="space-y-2.5">
+          <input id="adminEmailInput" type="email" required autocomplete="username" placeholder="Email du gérant" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+          <input id="adminPassInput" type="password" required autocomplete="current-password" placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
+        </div>
+        <button type="submit" id="adminLoginBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Se connecter</button>
+        <p id="adminAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold leading-relaxed"></p>
+      </form>
+
+      <!-- Affiché si un compte est connecté mais n'a pas le rôle manager -->
+      <div id="adminOverlaySessionActions" class="hidden bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3 text-xs">
+        <div class="text-slate-300">Connecté en tant que : <b id="adminConnectedEmail" class="text-white"></b></div>
+        <button type="button" onclick="handleAdminLogout()" class="w-full py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-bold">Se déconnecter / Changer de compte</button>
+        <details id="bootstrapManagerBox" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <summary class="cursor-pointer font-bold text-emerald-300 text-[11px]">Propriétaire du site : activer ce compte comme Gérant</summary>
+          <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">À coller <b>une seule fois</b> dans <b>Supabase → SQL Editor</b> (réservé au propriétaire du projet) pour créer le premier gérant, puis rechargez cette page :</p>
+          <pre id="bootstrapManagerSql" class="text-[10px] text-emerald-200 bg-slate-900 p-2 rounded-lg mt-2 overflow-x-auto select-all whitespace-pre-wrap break-all"></pre>
+          <button type="button" onclick="copyBootstrapSql()" class="mt-2 w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold">Copier la requête SQL</button>
+        </details>
       </div>
-      <div class="space-y-2.5">
-        <input id="adminEmailInput" type="email" required placeholder="Email du gérant" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
-        <input id="adminPassInput" type="password" required placeholder="Mot de passe" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs focus:outline-none focus:border-emerald-500" />
-      </div>
-      <button type="submit" id="adminLoginBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Se connecter</button>
-      <p id="adminAuthError" class="hidden text-[11px] text-rose-400 text-center font-semibold"></p>
-      <p class="text-[10px] text-slate-500 text-center">Astuce : Créez un utilisateur dans <b>Supabase → Authentication → Users</b>.</p>
-    </form>
+      <p class="text-[10px] text-slate-500 text-center">Comptes créés dans <b>Supabase → Authentication → Users</b>. Les rôles sont ensuite attribués ici même (section Équipe & rôles).</p>
+    </div>
   </div>
 
   <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 no-print">
@@ -46,7 +60,10 @@
       <div class="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center"><i data-lucide="settings" class="w-5 h-5 text-white"></i></div>
       <div>
         <h1 class="text-sm sm:text-base font-bold">Back-Office Gérant — <span class="text-orange-400">Cana</span></h1>
-        <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+          <span id="connStatusBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Démo local</span>
+          <span id="adminRoleBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Rôle : Gérant</span>
+        </div>
       </div>
     </div>
     <nav class="flex items-center gap-2 text-xs font-semibold">
@@ -84,13 +101,31 @@
       <div id="qrCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4"></div>
     </section>
 
-    <!-- 3. Connexion Supabase -->
+    <!-- 3. Équipe & rôles (RBAC) — visible uniquement pour un manager connecté -->
+    <section id="teamRolesSection" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <div class="flex flex-wrap justify-between items-center gap-3 border-b border-slate-800 pb-4">
+        <div>
+          <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-emerald-400"></i> Équipe &amp; rôles (authentification par rôles)</h2>
+          <p class="text-xs text-slate-400 mt-1">
+            <b class="text-emerald-300">Gérant (manager)</b> : carte, QR codes, écran cuisine et gestion des rôles.
+            <b class="text-orange-300">Cuisine (kitchen)</b> : écran cuisine uniquement (avancer commandes, traiter appels), sans accès admin ni modification de la carte.
+          </p>
+        </div>
+        <button type="button" onclick="loadStaffDirectory()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold">Actualiser la liste</button>
+      </div>
+      <div id="staffDirectoryError" class="hidden text-xs text-rose-300 bg-rose-950/40 border border-rose-800 rounded-xl p-3"></div>
+      <div id="staffDirectoryList" class="space-y-2"></div>
+      <p class="text-[11px] text-slate-500">Pour ajouter un salarié : 1) créez son email/mot de passe dans <b>Supabase → Authentication → Users</b> (désactivez la confirmation email si besoin), 2) cliquez sur <b>Actualiser la liste</b> ici et choisissez son rôle. Effet immédiat côté serveur (RLS).</p>
+    </section>
+
+    <!-- 4. Connexion Supabase -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
       <h2 class="text-base font-extrabold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Connexion Supabase (Temps réel)</h2>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input id="supabaseUrlInput" type="url" autocomplete="off" placeholder="https://votre-projet.supabase.co" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
-        <input id="supabaseKeyInput" type="password" autocomplete="off" placeholder="SUPABASE_ANON_KEY (eyJ...)" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
+        <input id="supabaseKeyInput" type="password" autocomplete="off" placeholder="Clé publique (sb_publishable_... ou anon eyJ...)" class="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs" />
       </div>
+      <p class="text-[11px] text-slate-500">Clé publique uniquement — ne collez jamais de clé <code>service_role</code> ou <code>sb_secret_</code> dans le navigateur (refusée automatiquement).</p>
       <button type="button" onclick="handleConnectSupabase()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Connecter Supabase</button>
     </section>
   </main>
@@ -164,14 +199,19 @@
 
     async function isAdminAuthenticated() {
       if (!supabaseConnected || !supabaseClient) return false;
-      const { data: { session } } = await supabaseClient.auth.getSession();
-      return Boolean(session);
+      const res = await requireStaffRole(['manager']);
+      return res.ok;
     }
 
     async function requireAdminAuth() {
-      if (await isAdminAuthenticated()) return true;
-      showGlobalToast('Connexion gérant requise (Supabase Auth)', 'error');
-      document.getElementById('adminAuthOverlay').classList.remove('hidden');
+      if (!supabaseConnected || !supabaseClient) {
+        showGlobalToast('Connexion Supabase requise (impossible de modifier la carte en local)', 'error');
+        return false;
+      }
+      const res = await requireStaffRole(['manager']);
+      if (res.ok) return true;
+      showGlobalToast(formatRoleError(res, ['manager']), 'error');
+      await checkAdminAuth();
       return false;
     }
 
@@ -192,21 +232,26 @@
         showGlobalToast("L'URL de l'image doit commencer par http:// ou https://", 'error');
         return;
       }
+      const existing = existingId ? MENU_ITEMS.find(i => i.id === existingId) : null;
       const item = {
         id: existingId || ('prod-' + Date.now()),
         name, price, category, desc, image,
-        emoji: '🍽️', color: 'from-emerald-600 to-teal-700', available: true, hasSpice: true
+        emoji: existing?.emoji || '🍽️',
+        color: existing?.color || 'from-emerald-600 to-teal-700',
+        available: existing ? existing.available !== false : true,
+        hasSpice: existing ? existing.hasSpice !== false : true
       };
-      if (existingId) {
+      if (existing) {
         const idx = MENU_ITEMS.findIndex(i => i.id === existingId);
-        if (idx !== -1) item.available = MENU_ITEMS[idx].available;
-        const payload = { ...item };
-        if (idx !== -1) payload.available = MENU_ITEMS[idx].available;
-        if (idx !== -1) MENU_ITEMS[idx] = payload; else MENU_ITEMS.push(item);
+        MENU_ITEMS[idx] = item;
       } else MENU_ITEMS.push(item);
       if (supabaseConnected && supabaseClient) {
-        const { error } = await supabaseClient.from('menu_items').upsert({ id: item.id, name: item.name, category: item.category, price: item.price, description: item.desc, image: item.image, available: item.available, has_spice: item.hasSpice });
-        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); return; }
+        const { error } = await supabaseClient.from('menu_items').upsert({
+          id: item.id, name: item.name, category: item.category, price: item.price,
+          description: item.desc, emoji: item.emoji, image: item.image,
+          available: item.available, has_spice: item.hasSpice
+        });
+        if (error) { showGlobalToast('Erreur Supabase : ' + error.message, 'error'); await loadMenuFromServerIfNeeded(); return; }
       }
       saveMenuItems(); renderAdminMenu();
       document.getElementById('productModal').classList.add('hidden');
@@ -250,6 +295,16 @@
       }
     }
 
+    async function loadMenuFromServerIfNeeded() {
+      if (!supabaseConnected || !supabaseClient) return;
+      const { data, error } = await supabaseClient.from('menu_items').select('*').order('created_at', { ascending: true });
+      if (!error && Array.isArray(data) && data.length) {
+        MENU_ITEMS = data.map(mapDbMenuItemToLocal);
+        saveMenuItems();
+        renderAdminMenu();
+      }
+    }
+
     async function handleConnectSupabase() {
       const urlInput = document.getElementById('supabaseUrlInput');
       const keyInput = document.getElementById('supabaseKeyInput');
@@ -267,30 +322,157 @@
         return;
       }
       if (!key) {
-        showGlobalToast('Veuillez coller votre SUPABASE_ANON_KEY', 'error');
+        showGlobalToast('Veuillez coller votre clé publique (anon / sb_publishable)', 'error');
         if (keyInput) keyInput.focus();
         return;
       }
 
-      await connectSupabaseShared(url, key, false, () => renderAdminMenu());
+      await connectSupabaseShared(url, key, false, (ev) => {
+        renderAdminMenu();
+        if (ev === 'auth' || ev === 'all') checkAdminAuth();
+      }, { mode: 'staff' });
       await checkAdminAuth();
     }
 
+    let checkingAdminAuth = false;
+
     async function checkAdminAuth() {
-      const overlay = document.getElementById('adminAuthOverlay');
-      const logoutBtn = document.getElementById('adminLogoutBtn');
-      if (!supabaseConnected || !supabaseClient) {
-        overlay.classList.add('hidden');
-        logoutBtn.classList.add('hidden');
+      if (checkingAdminAuth) return;
+      checkingAdminAuth = true;
+      try {
+        const overlay = document.getElementById('adminAuthOverlay');
+        const logoutBtn = document.getElementById('adminLogoutBtn');
+        const roleBadge = document.getElementById('adminRoleBadge');
+        const teamSection = document.getElementById('teamRolesSection');
+        const errEl = document.getElementById('adminAuthError');
+        const sessionActions = document.getElementById('adminOverlaySessionActions');
+        const bootstrapBox = document.getElementById('bootstrapManagerBox');
+
+        if (!supabaseConnected || !supabaseClient) {
+          overlay.classList.remove('hidden');
+          logoutBtn.classList.add('hidden');
+          roleBadge.classList.add('hidden');
+          teamSection.classList.add('hidden');
+          sessionActions.classList.add('hidden');
+          return;
+        }
+
+        const res = await requireStaffRole(['manager']);
+        if (res.ok) {
+          overlay.classList.add('hidden');
+          logoutBtn.classList.remove('hidden');
+          roleBadge.classList.remove('hidden');
+          roleBadge.textContent = 'Rôle : Gérant (' + (res.user?.email || '') + ')';
+          teamSection.classList.remove('hidden');
+          errEl.classList.add('hidden');
+          loadStaffDirectory();
+        } else {
+          overlay.classList.remove('hidden');
+          logoutBtn.classList.add('hidden');
+          roleBadge.classList.add('hidden');
+          teamSection.classList.add('hidden');
+          errEl.textContent = formatRoleError(res, ['manager']);
+          errEl.classList.remove('hidden');
+
+          if (res.session && res.user) {
+            sessionActions.classList.remove('hidden');
+            document.getElementById('adminConnectedEmail').textContent = res.user.email || res.user.id;
+            if (res.reason === 'role_missing') {
+              bootstrapBox.classList.remove('hidden');
+              document.getElementById('bootstrapManagerSql').textContent =
+                `insert into public.staff_roles (user_id, role)\nvalues ('${res.user.id}', 'manager')\non conflict (user_id) do update set role = 'manager';`;
+            } else {
+              bootstrapBox.classList.add('hidden');
+            }
+          } else {
+            sessionActions.classList.add('hidden');
+          }
+        }
+      } finally {
+        checkingAdminAuth = false;
+      }
+    }
+
+    async function copyBootstrapSql() {
+      const sql = document.getElementById('bootstrapManagerSql').textContent;
+      try {
+        await navigator.clipboard.writeText(sql);
+        showGlobalToast('Requête SQL copiée ! Collez-la dans Supabase → SQL Editor → Run.');
+      } catch (e) {
+        showGlobalToast('Sélectionnez le texte SQL et copiez-le manuellement.', 'info');
+      }
+    }
+
+    // ==================== GESTION DE L'ÉQUIPE (RPC sécurisées) ====================
+    async function loadStaffDirectory() {
+      if (!supabaseConnected || !supabaseClient) return;
+      const listEl = document.getElementById('staffDirectoryList');
+      const errEl = document.getElementById('staffDirectoryError');
+      errEl.classList.add('hidden');
+      listEl.innerHTML = `<div class="text-xs text-slate-400 py-3">Chargement des comptes…</div>`;
+
+      const { data, error } = await supabaseClient.rpc('get_staff_directory');
+      if (error) {
+        listEl.innerHTML = '';
+        errEl.textContent = 'Impossible de charger l\'annuaire : ' + error.message + ' (avez-vous exécuté supabase_security.sql ?)';
+        errEl.classList.remove('hidden');
         return;
       }
-      const { data: { session } } = await supabaseClient.auth.getSession();
-      if (session) {
-        overlay.classList.add('hidden');
-        logoutBtn.classList.remove('hidden');
-      } else {
-        overlay.classList.remove('hidden');
-        logoutBtn.classList.add('hidden');
+
+      if (!Array.isArray(data) || !data.length) {
+        listEl.innerHTML = `<div class="text-xs text-slate-400 py-3">Aucun utilisateur trouvé dans Authentication → Users.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = data.map(u => {
+        const uid = esc(u.user_id);
+        const curRole = u.role === 'manager' || u.role === 'kitchen' ? u.role : 'none';
+        const badgeCls = curRole === 'manager'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+          : curRole === 'kitchen'
+            ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+            : 'bg-slate-800 text-slate-400 border-slate-700';
+        return `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">${esc(u.email || '(sans email)')}</div>
+            <div class="text-[10px] text-slate-500 font-mono">${uid.slice(0, 8)}… • créé le ${esc(new Date(u.created_at).toLocaleDateString('fr-FR'))}</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}">${esc(roleLabel(curRole === 'none' ? '' : curRole))}</span>
+            <select id="roleSel_${uid}" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100">
+              <option value="manager" ${curRole==='manager'?'selected':''}>Gérant (manager)</option>
+              <option value="kitchen" ${curRole==='kitchen'?'selected':''}>Cuisine (kitchen)</option>
+              <option value="none" ${curRole==='none'?'selected':''}>Sans rôle (accès retiré)</option>
+            </select>
+            <button type="button" onclick="applyStaffRole('${uid}', this)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Appliquer</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function applyStaffRole(userId, btn) {
+      if (!await requireAdminAuth()) return;
+      const sel = document.getElementById('roleSel_' + userId);
+      const newRole = sel ? sel.value : 'none';
+      const { data: me } = await supabaseClient.auth.getUser();
+      if (me?.user?.id === userId && newRole !== 'manager') {
+        if (!confirm('Vous retirez votre propre rôle Gérant : vous perdrez l\'accès à ce back-office immédiatement. Continuer ?')) return;
+      } else if (newRole === 'none') {
+        if (!confirm('Retirer tout accès staff à ce compte ? Il ne pourra plus ouvrir ni le back-office ni la cuisine.')) return;
+      }
+
+      btn.disabled = true;
+      try {
+        const { error } = await supabaseClient.rpc('set_staff_role', { p_user_id: userId, p_role: newRole });
+        if (error) throw error;
+        showGlobalToast('Rôle mis à jour (effet immédiat côté serveur).');
+        await loadStaffDirectory();
+        await checkAdminAuth();
+      } catch (err) {
+        showGlobalToast('Erreur attribution rôle : ' + (err.message || ''), 'error');
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -304,10 +486,15 @@
       btn.disabled = true;
       btn.textContent = 'Connexion...';
       try {
+        if (!supabaseClient) throw new Error('Supabase non connecté');
         const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        const res = await requireStaffRole(['manager']);
         await checkAdminAuth();
-        showGlobalToast('✅ Bienvenue dans le back-office !');
+        if (res.ok) {
+          document.getElementById('adminPassInput').value = '';
+          showGlobalToast('✅ Bienvenue dans le back-office gérant !');
+        }
       } catch (err) {
         errEl.textContent = err.message || 'Identifiants incorrects';
         errEl.classList.remove('hidden');
@@ -319,6 +506,8 @@
 
     async function handleAdminLogout() {
       if (supabaseClient) await supabaseClient.auth.signOut();
+      document.getElementById('productModal').classList.add('hidden');
+      document.getElementById('adminPassInput').value = '';
       await checkAdminAuth();
       showGlobalToast('Déconnecté');
     }
@@ -328,11 +517,14 @@
       document.getElementById('qrBaseUrlInput').value = base;
       try {
         const savedCfg = JSON.parse(localStorage.getItem(SUPA_CONFIG_KEY) || '{}');
-        if (savedCfg.url) document.getElementById('supabaseUrlInput').value = savedCfg.url;
-        if (savedCfg.key) document.getElementById('supabaseKeyInput').value = savedCfg.key;
+        document.getElementById('supabaseUrlInput').value = savedCfg.url || DEFAULT_SUPABASE_URL || '';
+        document.getElementById('supabaseKeyInput').value = savedCfg.key || DEFAULT_SUPABASE_ANON_KEY || '';
       } catch (e) {}
       renderAdminMenu(); generateQRCards(); lucide.createIcons();
-      initSupabaseAuto(() => renderAdminMenu()).then(() => checkAdminAuth());
+      initSupabaseAuto((ev) => {
+        renderAdminMenu();
+        if (ev === 'auth' || ev === 'all') checkAdminAuth();
+      }, { mode: 'staff' }).then(() => checkAdminAuth());
     });
   </script>
 </body>

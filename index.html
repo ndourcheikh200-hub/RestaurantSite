@@ -120,6 +120,7 @@
             <span class="font-medium text-slate-600">Total à payer</span>
             <span id="cartTotalFinal" class="text-lg font-extrabold text-emerald-700">0 FCFA</span>
           </div>
+          <p id="captchaHint" class="hidden text-[10px] text-amber-700">Vérification anti-bot active lors de la validation.</p>
           <button id="submitOrderBtn" onclick="submitOrder()" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-sm shadow-lg disabled:opacity-40">Valider la commande</button>
         </div>
       </div>
@@ -156,6 +157,11 @@
     <div id="globalToast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl"></div>
   </div>
 
+  <!-- Conteneur captcha Turnstile HORS des modales : reste dans un parent visible en permanence -->
+  <div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] pointer-events-none flex justify-center">
+    <div id="turnstileContainer" class="pointer-events-auto"></div>
+  </div>
+
   <script src="shared.js"></script>
   <script>
     let activeCategory = 'Tous';
@@ -180,7 +186,7 @@
 
     function initTableSelector() {
       const sel = document.getElementById('tableSelector');
-      sel.innerHTML = Array.from({ length: 12 }, (_, i) => {
+      sel.innerHTML = Array.from({ length: 20 }, (_, i) => {
         const val = `Table ${i + 1}`;
         return `<option value="${val}" class="text-slate-900" ${val === selectedTable ? 'selected' : ''}>${val}</option>`;
       }).join('');
@@ -352,7 +358,7 @@
         showGlobalToast(`Veuillez patienter ${Math.ceil(waitMs / 1000)}s avant une nouvelle commande.`, 'error');
         return;
       }
-      if (cart.reduce((s, i) => s + i.qty, 0) > 30) {
+      if (cart.reduce((sum, i) => sum + i.qty, 0) > 30) {
         showGlobalToast('Panier trop volumineux. Merci de passer en plusieurs commandes.', 'error');
         return;
       }
@@ -364,53 +370,48 @@
         const allowedPayments = ['Wave', 'Orange Money', 'Espèces'];
         if (!allowedPayments.includes(selectedPayment)) throw new Error('Mode de paiement invalide');
         if (!/^Table ([1-9]|1[0-9]|20)$/.test(selectedTable)) throw new Error('Table invalide');
-        // Recalculer les prix côté client à partir du menu courant (défense minimale ; vérifier aussi en SQL)
         const sanitizedItems = cart.map(cartItem => {
           const menuItem = MENU_ITEMS.find(m => m.name === cartItem.name && m.available !== false);
           if (!menuItem) throw new Error(`Plat indisponible : ${cartItem.name}`);
           const qty = Math.min(20, Math.max(1, parseInt(cartItem.qty, 10) || 1));
           const unitPrice = Number(menuItem.price);
           return {
-            name: menuItem.name,
-            qty,
-            unitPrice,
+            name: menuItem.name, qty, unitPrice,
             spice: sanitizeText(cartItem.spice, 30),
             extras: Array.isArray(cartItem.extras) ? cartItem.extras.map(e => sanitizeText(e, 40)).slice(0, 10) : [],
             note: sanitizeText(cartItem.note, 200)
           };
         });
-        const total = sanitizedItems.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+        const total = sanitizedItems.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
         if (supabaseConnected && supabaseClient) {
-          let created = null;
-          // Methode recommandee (RPC securisee, fonctionne avec RLS stricte)
-          const rpcRes = await supabaseClient.rpc('create_customer_order', {
-            p_table_number: selectedTable,
-            p_payment_method: selectedPayment,
-            p_items: sanitizedItems,
-            p_client_token: clientToken
+          btn.textContent = 'Vérification...';
+          const captchaToken = await getTurnstileToken('place_order');
+          btn.textContent = 'Envoi...';
+
+          // SEUL chemin d'envoi : Edge Function place-order (Turnstile + rate-limit IP + RLS verrouillée).
+          // AUCUN repli RPC/insert direct : un refus serveur (403 captcha, 429 rate-limit, 400 validation) est affiché tel quel.
+          const result = await invokePublicFunction(ORDER_FUNCTION_NAME, {
+            table_number: selectedTable,
+            payment_method: selectedPayment,
+            items: sanitizedItems,
+            client_token: clientToken,
+            turnstile_token: captchaToken
           });
-          if (!rpcRes.error) {
-            created = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
-          } else {
-            // Fallback si la RPC n'est pas encore installee (execution du SQL requise)
-            const ins = await supabaseClient
-              .from('orders')
-              .insert([{ table_number: selectedTable, payment_method: selectedPayment, status: 'new', total, items: sanitizedItems, client_token: clientToken }]);
-            if (ins.error) throw ins.error;
-            created = { id: 'local-' + Date.now(), table_number: selectedTable, created_at: new Date().toISOString(), payment_method: selectedPayment, status: 'new', total, items: sanitizedItems, client_token: clientToken };
+          const created = result?.order;
+          if (!created || created.id === undefined || created.id === null) {
+            throw new Error("Réponse serveur inattendue. Vérifiez auprès du serveur avant de renvoyer.");
           }
+
           const mapped = mapDbOrderToLocal(created);
           mapped.clientToken = clientToken;
-          state.orders.unshift(mapped);
+          state.orders = [mapped, ...state.orders.filter(o => o.id !== mapped.id)];
           lastClientOrderId = mapped.id;
         } else {
-          const localOrder = { id: state.nextOrderId++, table: selectedTable, time: getCurrentTimeStr(), payment: selectedPayment, status: 'new', total, items: sanitizedItems, clientToken };
-          state.orders.unshift(localOrder);
-          lastClientOrderId = localOrder.id;
-          saveLocalState();
+          throw new Error("Connexion au restaurant indisponible (hors ligne). Vérifiez votre réseau ou appelez le serveur.");
         }
         cart = []; closeCartDrawer(); updateCartUI(); renderLiveStatusBanner();
-        showGlobalToast('✓ Commande envoyée en cuisine ! Paiement à régler en caisse / Wave / OM.');
+        setLastActionTime(LAST_ORDER_KEY);
+        showGlobalToast(`Commande envoyée en cuisine ! Paiement prévu : ${selectedPayment} (à régler au serveur / en caisse).`);
       } catch (err) {
         showGlobalToast('Erreur commande : ' + (err.message || 'réessayez'), 'error');
       } finally {
@@ -420,8 +421,10 @@
       }
     }
 
+    let waiterSending = false;
+
     async function sendWaiterCall(reason) {
-      closeWaiterModal();
+      if (waiterSending) return;
       try {
         const waitMs = remainingCooldownMs(LAST_WAITER_KEY, WAITER_COOLDOWN_MS);
         if (waitMs > 0) {
@@ -430,21 +433,31 @@
         }
         const cleanReason = sanitizeText(reason, 80);
         if (!cleanReason) return;
-        if (supabaseConnected && supabaseClient) {
-          let { error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false, client_token: clientToken }]);
-          // Compatibilite si la colonne client_token n'existe pas encore (SQL non re-execute)
-          if (error && /client_token/i.test(error.message || '')) {
-            ({ error } = await supabaseClient.from('waiter_calls').insert([{ table_number: selectedTable, reason: cleanReason, resolved: false }]));
-          }
-          if (error) throw error;
-        } else {
-          state.waiterAlerts.unshift({ id: Date.now(), table: selectedTable, reason: cleanReason, time: getCurrentTimeStr() });
-          saveLocalState();
+        if (!supabaseConnected || !supabaseClient) {
+          throw new Error("Connexion au restaurant indisponible (hors ligne). Signalez votre demande au serveur.");
         }
+
+        waiterSending = true;
+        document.querySelectorAll('#waiterModal button').forEach(b => { b.disabled = true; });
+
+        const captchaToken = await getTurnstileToken('call_waiter');
+
+        // Aucun insert direct de secours : passe obligatoirement par l'Edge Function (captcha + IP rate-limit).
+        await invokePublicFunction(WAITER_FUNCTION_NAME, {
+          table_number: selectedTable,
+          reason: cleanReason,
+          client_token: clientToken,
+          turnstile_token: captchaToken
+        });
+
         setLastActionTime(LAST_WAITER_KEY);
-        showGlobalToast(`Demande « ${cleanReason} » envoyée !`);
+        closeWaiterModal();
+        showGlobalToast(`Demande « ${cleanReason} » envoyée au serveur !`);
       } catch (err) {
-        showGlobalToast('Impossible d’envoyer la demande : ' + (err.message || ''), 'error');
+        showGlobalToast("Impossible d'envoyer la demande : " + (err.message || 'réessayez'), 'error');
+      } finally {
+        waiterSending = false;
+        document.querySelectorAll('#waiterModal button').forEach(b => { b.disabled = false; });
       }
     }
 
@@ -457,12 +470,24 @@
       updateCartUI();
       renderLiveStatusBanner();
       lucide.createIcons();
+      if (typeof TURNSTILE_SITE_KEY !== 'undefined' && TURNSTILE_SITE_KEY) {
+        const hint = document.getElementById('captchaHint');
+        if (hint) hint.classList.remove('hidden');
+        ensureTurnstileScript().catch(() => {});
+      }
       initSupabaseAuto((eventType) => {
         // Ne montrer au client que ses propres commandes
         if (clientToken) state.orders = state.orders.filter(o => !o.clientToken || o.clientToken === clientToken);
         renderMenu();
         renderLiveStatusBanner();
-      }, { onlyOwnOrdersToken: clientToken });
+      }, { mode: 'client', clientToken });
+
+      document.addEventListener('visibilitychange', async () => {
+        if (!document.hidden && supabaseConnected && clientToken) {
+          const changed = await fetchMyOrdersFromServer(clientToken);
+          if (changed) renderLiveStatusBanner();
+        }
+      });
     });
 
     window.addEventListener('storage', () => {
